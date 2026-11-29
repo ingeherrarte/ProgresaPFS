@@ -13,6 +13,68 @@ class ConsultaPagosModel {
         return self::$meses[(int)$mes] ?? 'No definido';
     }
 
+    // Subconsulta de último pago por carné (una fila por carné).
+    // ultimo_pago (horaregistro) es CUÁNDO vino a pagar — se
+    // muestra tal cual, pero NO sirve para decidir si está al
+    // día: un estudiante puede venir hoy a abonar un mes
+    // atrasado (ver mesquepaga) y eso no lo pone al día.
+    // mes_pagado_hasta usa mesquepaga en vez de la fecha de
+    // registro para saber hasta qué mes tiene pagado de
+    // verdad. mesquepaga no trae año (1-12 solamente), así
+    // que se infiere comparando contra el mes de
+    // horaregistro: si mesquepaga <= mes en que se registró,
+    // es un pago del mismo año (normal o atrasado); si es
+    // mayor, es un prepago para el año siguiente (ej. pagar
+    // en octubre el mes de enero del año que viene).
+    //
+    // Compartida por reporteUnificado() y estadoPagoEstudiante() para que la
+    // ficha, Inicio, Reportes y Retirar por mora calculen igual los meses.
+    private static function sqlUltimoPago(string $filtro = ''): string {
+        return "SELECT (carne + 0) AS carne,
+                       MAX(horaregistro) AS ultimo_pago,
+                       MAX(
+                           CASE
+                               WHEN mesquepaga BETWEEN 1 AND 12 AND mesquepaga <= MONTH(horaregistro)
+                                   THEN STR_TO_DATE(CONCAT(YEAR(horaregistro), '-', mesquepaga, '-01'), '%Y-%m-%d')
+                               WHEN mesquepaga BETWEEN 1 AND 12
+                                   THEN STR_TO_DATE(CONCAT(YEAR(horaregistro) + 1, '-', mesquepaga, '-01'), '%Y-%m-%d')
+                           END
+                       ) AS mes_pagado_hasta
+                FROM recibospfs
+                WHERE anulado = 0 AND (efectivo + deposito + cheque) > 0 {$filtro}
+                GROUP BY (carne + 0)";
+    }
+
+    // Mismo criterio que la columna Estado de pago de Reportes:
+    // meses_desde_pago <= 1 = al día; 2 = debe 1 mes; etc. Por eso los
+    // meses que debe son meses_desde_pago - 1 (nunca negativo).
+    public static function clasificarEstado(?string $ultimoPago, $mesesDesdePago): string {
+        if ($ultimoPago === null) {
+            return 'sin_pagos';
+        }
+        $meses = (int)$mesesDesdePago;
+        return $meses <= 1 ? 'al_dia' : ($meses === 2 ? 'debe_1_mes' : ($meses <= 4 ? 'debe_2_3_meses' : 'mora_mayor'));
+    }
+
+    public static function mesesDebe(?string $ultimoPago, $mesesDesdePago): ?int {
+        return $ultimoPago === null ? null : max(0, (int)$mesesDesdePago - 1);
+    }
+
+    // Estado de pago de un solo estudiante (ficha: decidir si se puede
+    // reactivar a alguien que regresó). No depende de que esté en Grupos.
+    public static function estadoPagoEstudiante(PDO $db, int $idestudiante): array {
+        $stmt = $db->prepare(
+            "SELECT up.ultimo_pago, up.mes_pagado_hasta,
+                    TIMESTAMPDIFF(MONTH, COALESCE(up.mes_pagado_hasta, up.ultimo_pago), CURDATE()) AS meses_desde_pago
+               FROM (" . self::sqlUltimoPago('AND (carne + 0) = ?') . ") up"
+        );
+        $stmt->execute([$idestudiante]);
+        $f = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['ultimo_pago' => null, 'mes_pagado_hasta' => null, 'meses_desde_pago' => null];
+        $f['estado_pago'] = self::clasificarEstado($f['ultimo_pago'], $f['meses_desde_pago']);
+        $f['meses_debe'] = self::mesesDebe($f['ultimo_pago'], $f['meses_desde_pago']);
+        return $f;
+    }
+
     // Reporte unificado: una fila por estudiante con estado de pagos +
     // Graduación + Libro juntos, para filtrar todo en el cliente (sin
     // recargar) en vez de tener que elegir un diplomado primero.
@@ -40,39 +102,14 @@ class ConsultaPagosModel {
     public static function reporteUnificado(PDO $db, string $patronGraduacion, string $patronLibro): array {
         $sql = "SELECT e.idestudiante, e.nombre, e.apellidos, e.plan, e.jornada, e.codcurso,
                        d.nombre AS nombrecurso,
-                       up.ultimo_pago,
+                       up.ultimo_pago, up.mes_pagado_hasta, e.telefonomovil,
                        TIMESTAMPDIFF(MONTH, COALESCE(up.mes_pagado_hasta, up.ultimo_pago), CURDATE()) AS meses_desde_pago,
                        g.monto_graduacion, g.detalle_graduacion,
                        l.monto_libro, l.detalle_libro
                 FROM grupos_estudiantes ge
                 JOIN estudiantespfs e ON e.idestudiante = ge.idestudiante
                 LEFT JOIN `diplomado-curso` d ON d.id = e.codcurso
-                LEFT JOIN (
-                    -- ultimo_pago (horaregistro) es CUÁNDO vino a pagar — se
-                    -- muestra tal cual, pero NO sirve para decidir si está al
-                    -- día: un estudiante puede venir hoy a abonar un mes
-                    -- atrasado (ver mesquepaga) y eso no lo pone al día.
-                    -- mes_pagado_hasta usa mesquepaga en vez de la fecha de
-                    -- registro para saber hasta qué mes tiene pagado de
-                    -- verdad. mesquepaga no trae año (1-12 solamente), así
-                    -- que se infiere comparando contra el mes de
-                    -- horaregistro: si mesquepaga <= mes en que se registró,
-                    -- es un pago del mismo año (normal o atrasado); si es
-                    -- mayor, es un prepago para el año siguiente (ej. pagar
-                    -- en octubre el mes de enero del año que viene).
-                    SELECT (carne + 0) AS carne,
-                           MAX(horaregistro) AS ultimo_pago,
-                           MAX(
-                               CASE
-                                   WHEN mesquepaga BETWEEN 1 AND 12 AND mesquepaga <= MONTH(horaregistro)
-                                       THEN STR_TO_DATE(CONCAT(YEAR(horaregistro), '-', mesquepaga, '-01'), '%Y-%m-%d')
-                                   WHEN mesquepaga BETWEEN 1 AND 12
-                                       THEN STR_TO_DATE(CONCAT(YEAR(horaregistro) + 1, '-', mesquepaga, '-01'), '%Y-%m-%d')
-                               END
-                           ) AS mes_pagado_hasta
-                    FROM recibospfs
-                    WHERE anulado = 0 AND (efectivo + deposito + cheque) > 0
-                    GROUP BY (carne + 0)
+                LEFT JOIN (" . self::sqlUltimoPago() . "
                 ) up ON up.carne = e.idestudiante
                 LEFT JOIN (
                     SELECT (carne + 0) AS carne, SUM(otro) AS monto_graduacion,
@@ -91,12 +128,8 @@ class ConsultaPagosModel {
         $filas = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($filas as &$f) {
-            if ($f['ultimo_pago'] === null) {
-                $f['estado_pago'] = 'sin_pagos';
-                continue;
-            }
-            $meses = (int)$f['meses_desde_pago'];
-            $f['estado_pago'] = $meses <= 1 ? 'al_dia' : ($meses === 2 ? 'debe_1_mes' : ($meses <= 4 ? 'debe_2_3_meses' : 'mora_mayor'));
+            $f['estado_pago'] = self::clasificarEstado($f['ultimo_pago'], $f['meses_desde_pago']);
+            $f['meses_debe'] = self::mesesDebe($f['ultimo_pago'], $f['meses_desde_pago']);
         }
         unset($f);
         return $filas;

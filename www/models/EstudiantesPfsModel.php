@@ -41,27 +41,42 @@ class EstudiantesPfsModel {
         return $fila ?: null;
     }
 
-    // ── Retiro (deserción) ─────────────────────────────────────────────
+    // ── Retiro (deserción) y reingreso ─────────────────────────────────
     // Marca al estudiante como retirado (activo = 0) con fecha, motivo y
-    // quién lo registró, y lo saca de los grupos donde estaba activo para
-    // que deje de aparecer en Asistencia/Notas. Requiere las columnas de
-    // database/estudiantespfs_retiro.sql.
-    public static function registrarRetiro(PDO $db, int $id, string $fecha, string $motivo, string $usuario): bool {
+    // quién lo registró, lo saca de los grupos donde estaba activo para que
+    // deje de aparecer en Asistencia/Notas/Reportes, y deja una fila en
+    // estudiantes_retiros (historial que sobrevive a un reingreso).
+    // Requiere database/estudiantespfs_retiro.sql.
+    //
+    // No abre transacción propia: retirarVarios() envuelve varios retiros en
+    // una sola. Usar registrarRetiro() para uno solo.
+    private static function aplicarRetiro(PDO $db, int $id, string $fecha, string $motivo, string $usuario, string $origen, ?int $mesesDebe): bool {
+        $stmt = $db->prepare(
+            "UPDATE estudiantespfs SET activo = '0', fecha_retiro = ?, motivo_retiro = ?, retirado_por = ?
+              WHERE idestudiante = ? AND fecha_retiro IS NULL"
+        );
+        $stmt->execute([$fecha, $motivo, $usuario, $id]);
+        if ($stmt->rowCount() === 0) {
+            return false;
+        }
+        $db->prepare(
+            "UPDATE grupos_estudiantes SET activo = 0, quitado_por = ?, quitado_en = NOW()
+              WHERE idestudiante = ? AND activo = 1"
+        )->execute([$usuario, $id]);
+        $db->prepare(
+            "INSERT INTO estudiantes_retiros (idestudiante, fecha_retiro, motivo, origen, meses_debe, retirado_por)
+             VALUES (?, ?, ?, ?, ?, ?)"
+        )->execute([$id, $fecha, $motivo, $origen, $mesesDebe, $usuario]);
+        return true;
+    }
+
+    public static function registrarRetiro(PDO $db, int $id, string $fecha, string $motivo, string $usuario, ?int $mesesDebe = null): bool {
         $db->beginTransaction();
         try {
-            $stmt = $db->prepare(
-                "UPDATE estudiantespfs SET activo = '0', fecha_retiro = ?, motivo_retiro = ?, retirado_por = ?
-                  WHERE idestudiante = ? AND fecha_retiro IS NULL"
-            );
-            $stmt->execute([$fecha, $motivo, $usuario, $id]);
-            if ($stmt->rowCount() === 0) {
+            if (!self::aplicarRetiro($db, $id, $fecha, $motivo, $usuario, 'ficha', $mesesDebe)) {
                 $db->rollBack();
                 return false;
             }
-            $db->prepare(
-                "UPDATE grupos_estudiantes SET activo = 0, quitado_por = ?, quitado_en = NOW()
-                  WHERE idestudiante = ? AND activo = 1"
-            )->execute([$usuario, $id]);
             $db->commit();
             return true;
         } catch (PDOException $e) {
@@ -71,15 +86,108 @@ class EstudiantesPfsModel {
         }
     }
 
-    // Deshace un retiro registrado por error o un estudiante que regresó.
-    // No lo vuelve a agregar a su grupo: eso se hace desde Grupos.
+    // Retiro en bloque desde Administración → Retirar por mora.
+    // $estudiantes = [idestudiante => meses_debe|null]. Todo o nada: si
+    // falla la base a medio camino no quedan retiros a medias. Los que ya
+    // estaban retirados se cuentan aparte (no es error).
+    public static function retirarVarios(PDO $db, array $estudiantes, string $fecha, string $motivo, string $usuario): array {
+        $res = ['retirados' => 0, 'omitidos' => 0, 'error' => false];
+        $db->beginTransaction();
+        try {
+            foreach ($estudiantes as $id => $mesesDebe) {
+                if (self::aplicarRetiro($db, (int)$id, $fecha, $motivo, $usuario, 'lista', $mesesDebe)) {
+                    $res['retirados']++;
+                } else {
+                    $res['omitidos']++;
+                }
+            }
+            $db->commit();
+        } catch (PDOException $e) {
+            $db->rollBack();
+            error_log("Error en retiro en bloque: " . $e->getMessage());
+            return ['retirados' => 0, 'omitidos' => 0, 'error' => true];
+        }
+        return $res;
+    }
+
+    // Reingreso: el estudiante regresó (normalmente tras ponerse al día).
+    // Vuelve a activo, se limpia el retiro vigente (ya no cuenta como
+    // deserción en el Panel) pero el retiro queda en el historial con la
+    // fecha de reingreso. Si se indica grupo, se le agrega de nuevo (si ya
+    // tenía fila en ese grupo se reactiva, conservando asistencia/notas).
+    public static function reactivar(PDO $db, int $id, string $fechaReingreso, string $nota, string $usuario, ?int $grupoId): bool {
+        require_once __DIR__ . "/GruposModel.php";
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare(
+                "UPDATE estudiantespfs SET activo = '1', fecha_retiro = NULL, motivo_retiro = NULL, retirado_por = NULL
+                  WHERE idestudiante = ? AND fecha_retiro IS NOT NULL"
+            );
+            $stmt->execute([$id]);
+            if ($stmt->rowCount() === 0) {
+                $db->rollBack();
+                return false;
+            }
+            $db->prepare(
+                "UPDATE estudiantes_retiros
+                    SET tipo_cierre = 'reingreso', fecha_reingreso = ?, nota_reingreso = ?, reactivado_por = ?, reactivado_en = NOW()
+                  WHERE idestudiante = ? AND tipo_cierre IS NULL"
+            )->execute([$fechaReingreso, $nota !== '' ? $nota : null, $usuario, $id]);
+            if ($grupoId !== null) {
+                GruposModel::agregarMiembro($db, $grupoId, $id, $usuario);
+            }
+            $db->commit();
+            return true;
+        } catch (PDOException $e) {
+            $db->rollBack();
+            error_log("Error al reactivar estudiante: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    // Retiro registrado por error: se deshace sin dejar rastro en el
+    // historial (no fue un retiro real). No lo vuelve a agregar a su grupo:
+    // eso se hace desde Grupos o con "Reactivar" si regresó de verdad.
     public static function anularRetiro(PDO $db, int $id): bool {
-        $stmt = $db->prepare(
-            "UPDATE estudiantespfs SET activo = '1', fecha_retiro = NULL, motivo_retiro = NULL, retirado_por = NULL
-              WHERE idestudiante = ? AND fecha_retiro IS NOT NULL"
-        );
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare(
+                "UPDATE estudiantespfs SET activo = '1', fecha_retiro = NULL, motivo_retiro = NULL, retirado_por = NULL
+                  WHERE idestudiante = ? AND fecha_retiro IS NOT NULL"
+            );
+            $stmt->execute([$id]);
+            if ($stmt->rowCount() === 0) {
+                $db->rollBack();
+                return false;
+            }
+            $db->prepare("DELETE FROM estudiantes_retiros WHERE idestudiante = ? AND tipo_cierre IS NULL")->execute([$id]);
+            $db->commit();
+            return true;
+        } catch (PDOException $e) {
+            $db->rollBack();
+            error_log("Error al anular retiro: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    public static function historialRetiros(PDO $db, int $id): array {
+        $stmt = $db->prepare("SELECT * FROM estudiantes_retiros WHERE idestudiante = ? ORDER BY fecha_retiro DESC, id DESC");
         $stmt->execute([$id]);
-        return $stmt->rowCount() > 0;
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Últimos retiros registrados (vigentes o ya reingresados), para la
+    // lista de Administración → Retirar por mora.
+    public static function retirosRecientes(PDO $db, int $limite = 30): array {
+        $stmt = $db->prepare(
+            "SELECT r.*, e.nombre, e.apellidos
+               FROM estudiantes_retiros r
+               JOIN estudiantespfs e ON e.idestudiante = r.idestudiante
+              ORDER BY r.registrado_en DESC, r.id DESC
+              LIMIT " . max(1, $limite)
+        );
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public static function buscarPorCarnet(PDO $db, string $carnet): ?array {
