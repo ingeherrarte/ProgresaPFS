@@ -144,6 +144,10 @@ class AdminView {
                         <div class="titulo">Dashboard de Ingresos</div>
                     </a>
                     <?php if (Auth::esAdministrador()): ?>
+                        <a class="acceso" href="panel_admin.php">
+                            <div class="icono">🧭</div>
+                            <div class="titulo">Panel del Administrador</div>
+                        </a>
                         <a class="acceso" href="admin.php?action=editar_recibo">
                             <div class="icono">🧾</div>
                             <div class="titulo">Editar Recibo</div>

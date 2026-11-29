@@ -30,6 +30,16 @@ class EstudiantesPfsController {
                 $this->ficha();
                 break;
 
+            case 'retirar':
+                Auth::requerirSesion();
+                $this->retirar();
+                break;
+
+            case 'reactivar':
+                Auth::requerirSesion();
+                $this->reactivar();
+                break;
+
             case 'buscar':
             default:
                 Auth::requerirSesion();
@@ -114,11 +124,57 @@ class EstudiantesPfsController {
         $cursos = EstudiantesPfsModel::obtenerCursos($db);
         $nombreCurso = $cursos[$estudiante['codcurso']] ?? 'No asignado';
 
-        $mensaje = ($_GET['msg'] ?? '') === 'creado'
-            ? 'Estudiante registrado correctamente. Esta es su ficha para imprimir y archivar.'
-            : null;
+        $mensajes = [
+            'creado' => 'Estudiante registrado correctamente. Esta es su ficha para imprimir y archivar.',
+            'retiro' => 'Retiro registrado. El estudiante quedó inactivo y fuera de sus grupos.',
+            'reactivado' => 'Retiro anulado: el estudiante vuelve a estar activo. Si sigue estudiando, agrégalo de nuevo a su grupo.',
+        ];
+        $errores = [
+            'retiro' => 'No se pudo registrar el retiro: indica una fecha válida (no futura) y el motivo.',
+            'permiso' => 'Tu usuario no tiene permiso para registrar retiros.',
+        ];
+        $mensaje = $mensajes[$_GET['msg'] ?? ''] ?? null;
+        $error = $errores[$_GET['error'] ?? ''] ?? null;
 
-        EstudiantesPfsView::mostrarFicha($estudiante, $nombreCurso, $mensaje);
+        EstudiantesPfsView::mostrarFicha($estudiante, $nombreCurso, $mensaje, Auth::puedeEditarEstudiantes(), $error);
+    }
+
+    private function retirar() {
+        $carnet = (string)($_POST['carnet'] ?? '');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !ctype_digit($carnet)) {
+            header("Location: estudiantespfs.php");
+            exit;
+        }
+        if (!Auth::puedeEditarEstudiantes()) {
+            header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&error=permiso");
+            exit;
+        }
+        $fecha = (string)($_POST['fecha_retiro'] ?? '');
+        $motivo = trim((string)($_POST['motivo_retiro'] ?? ''));
+        $fechaOk = preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) && strtotime($fecha) !== false && $fecha <= date('Y-m-d');
+        if (!$fechaOk || mb_strlen($motivo) < 3 || mb_strlen($motivo) > 200) {
+            header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&error=retiro");
+            exit;
+        }
+        $db = Conexion::conectar();
+        $ok = EstudiantesPfsModel::registrarRetiro($db, (int)$carnet, $fecha, $motivo, Auth::usuarioActual());
+        header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&" . ($ok ? 'msg=retiro' : 'error=retiro'));
+        exit;
+    }
+
+    private function reactivar() {
+        $carnet = (string)($_POST['carnet'] ?? '');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !ctype_digit($carnet)) {
+            header("Location: estudiantespfs.php");
+            exit;
+        }
+        if (!Auth::puedeEditarEstudiantes()) {
+            header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&error=permiso");
+            exit;
+        }
+        EstudiantesPfsModel::anularRetiro(Conexion::conectar(), (int)$carnet);
+        header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&msg=reactivado");
+        exit;
     }
 
     // Usado por la búsqueda en vivo (JS) mientras el usuario escribe: siempre
