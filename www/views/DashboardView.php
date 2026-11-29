@@ -219,7 +219,7 @@ class DashboardView {
 
         $series = [
             'efectivo' => ['color' => self::SERIE_EFECTIVO, 'etiqueta' => 'Efectivo'],
-            'deposito' => ['color' => self::SERIE_DEPOSITO, 'etiqueta' => 'Depósito'],
+            'deposito' => ['color' => self::SERIE_DEPOSITO, 'etiqueta' => 'Transferencias'],
             'cheque'   => ['color' => self::SERIE_CHEQUE,   'etiqueta' => 'Cheque'],
         ];
 
@@ -241,7 +241,7 @@ class DashboardView {
         // borde derecho del área de trazado.
         $pasoX = $numPuntos > 1 ? $anchoPlot / ($numPuntos - 1) : 0;
 
-        $svg = '<svg viewBox="0 0 ' . $ancho . ' ' . $alto . '" role="img" aria-label="Ingresos por mes: efectivo, depósito y cheque" style="width:100%; height:auto; font-family:inherit;">';
+        $svg = '<svg viewBox="0 0 ' . $ancho . ' ' . $alto . '" role="img" aria-label="Ingresos por mes: efectivo, transferencias y cheque" style="width:100%; height:auto; font-family:inherit;">';
         $svg .= '<rect x="0" y="0" width="' . $ancho . '" height="' . $alto . '" fill="' . self::SUPERFICIE . '"/>';
 
         // Rejilla horizontal (4 líneas + base), hairline, sólida, recesiva.
@@ -542,7 +542,7 @@ class DashboardView {
                         <div class="valor"><?= self::formatoCompacto($totalEfectivo) ?></div>
                     </div>
                     <div class="kpi">
-                        <div class="etiqueta">Depósito</div>
+                        <div class="etiqueta">Transferencias</div>
                         <div class="valor"><?= self::formatoCompacto($totalDeposito) ?></div>
                     </div>
                     <div class="kpi">
@@ -553,22 +553,34 @@ class DashboardView {
             </div>
 
             <?php
-            // En el año en curso la línea se detiene en el mes actual (los
-            // meses futuros aún no tienen ingresos); en un año cerrado se
-            // ven los 12 meses completos.
-            $mesLimite = $anio === $anioActual ? (int)date('n') : 12;
+            // En el año en curso la línea se detiene en el último mes que
+            // YA tiene ingresos registrados (nunca después del mes actual).
+            // Antes se cortaba en el mes del calendario: el día 1 de cada
+            // mes (o en QA, cuya base es una copia vieja) ese mes todavía no
+            // tiene recibos y la línea caía a 0 aunque no hubiera ninguna
+            // baja real. En un año cerrado se ven los 12 meses completos.
+            $mesLimite = 12;
+            if ($anio === $anioActual) {
+                $mesLimite = 1;
+                for ($m = (int)date('n'); $m >= 1; $m--) {
+                    if ((float)$porMes[$m]['efectivo'] + (float)$porMes[$m]['deposito'] + (float)$porMes[$m]['cheque'] > 0) {
+                        $mesLimite = $m;
+                        break;
+                    }
+                }
+            }
             ?>
             <div class="card">
                 <h2>Ingresos por mes — <?= $anio ?></h2>
                 <?= self::graficaIngresosPorMes($porMes, $meses, $mesLimite) ?>
                 <div class="viz-leyenda">
                     <span class="item"><span class="cuadro" style="background:<?= self::SERIE_EFECTIVO ?>"></span>Efectivo</span>
-                    <span class="item"><span class="cuadro" style="background:<?= self::SERIE_DEPOSITO ?>"></span>Depósito</span>
+                    <span class="item"><span class="cuadro" style="background:<?= self::SERIE_DEPOSITO ?>"></span>Transferencias</span>
                     <span class="item"><span class="cuadro" style="background:<?= self::SERIE_CHEQUE ?>"></span>Cheque</span>
                 </div>
                 <button type="button" class="tabla-toggle" onclick="document.getElementById('tablaMeses').hidden = !document.getElementById('tablaMeses').hidden">Ver tabla de datos</button>
                 <table class="datos" id="tablaMeses" hidden>
-                    <thead><tr><th>Mes</th><th>Efectivo</th><th>Depósito</th><th>Cheque</th><th>Total</th></tr></thead>
+                    <thead><tr><th>Mes</th><th>Efectivo</th><th>Transferencias</th><th>Cheque</th><th>Total</th></tr></thead>
                     <tbody>
                         <?php foreach (array_values($meses) as $idx => $nombreMes): $m = $porMes[$idx + 1]; $t = $m['efectivo'] + $m['deposito'] + $m['cheque']; ?>
                             <tr>
