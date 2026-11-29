@@ -41,6 +41,47 @@ class EstudiantesPfsModel {
         return $fila ?: null;
     }
 
+    // ── Retiro (deserción) ─────────────────────────────────────────────
+    // Marca al estudiante como retirado (activo = 0) con fecha, motivo y
+    // quién lo registró, y lo saca de los grupos donde estaba activo para
+    // que deje de aparecer en Asistencia/Notas. Requiere las columnas de
+    // database/estudiantespfs_retiro.sql.
+    public static function registrarRetiro(PDO $db, int $id, string $fecha, string $motivo, string $usuario): bool {
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare(
+                "UPDATE estudiantespfs SET activo = '0', fecha_retiro = ?, motivo_retiro = ?, retirado_por = ?
+                  WHERE idestudiante = ? AND fecha_retiro IS NULL"
+            );
+            $stmt->execute([$fecha, $motivo, $usuario, $id]);
+            if ($stmt->rowCount() === 0) {
+                $db->rollBack();
+                return false;
+            }
+            $db->prepare(
+                "UPDATE grupos_estudiantes SET activo = 0, quitado_por = ?, quitado_en = NOW()
+                  WHERE idestudiante = ? AND activo = 1"
+            )->execute([$usuario, $id]);
+            $db->commit();
+            return true;
+        } catch (PDOException $e) {
+            $db->rollBack();
+            error_log("Error al registrar retiro: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    // Deshace un retiro registrado por error o un estudiante que regresó.
+    // No lo vuelve a agregar a su grupo: eso se hace desde Grupos.
+    public static function anularRetiro(PDO $db, int $id): bool {
+        $stmt = $db->prepare(
+            "UPDATE estudiantespfs SET activo = '1', fecha_retiro = NULL, motivo_retiro = NULL, retirado_por = NULL
+              WHERE idestudiante = ? AND fecha_retiro IS NOT NULL"
+        );
+        $stmt->execute([$id]);
+        return $stmt->rowCount() > 0;
+    }
+
     public static function buscarPorCarnet(PDO $db, string $carnet): ?array {
         $sql = "SELECT e.idestudiante, e.nombre, e.apellidos, e.codcurso, e.activo,
                        d.nombre AS nombrecurso

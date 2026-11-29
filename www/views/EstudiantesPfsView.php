@@ -238,7 +238,7 @@ class EstudiantesPfsView {
 
     // Ficha completa del estudiante, pensada para imprimir (botón "Imprimir"
     // + CSS de @media print que oculta la barra y el botón al imprimir).
-    public static function mostrarFicha(array $e, string $nombreCurso, ?string $mensaje = null): void {
+    public static function mostrarFicha(array $e, string $nombreCurso, ?string $mensaje = null, bool $puedeRetirar = false, ?string $error = null): void {
         $dato = fn($valor) => $valor !== null && trim((string)$valor) !== '' ? htmlspecialchars($valor) : '—';
         $fecha = fn($valor) => $valor && $valor !== '0000-00-00' ? date('d/m/Y', strtotime($valor)) : '—';
         ?>
@@ -304,11 +304,32 @@ class EstudiantesPfsView {
                     background: #e8f5e9; border: 1px solid #81c784; color: #2e7d32;
                     padding: 10px 14px; border-radius: 4px; margin: 0 auto 16px; max-width: 800px; font-size: 13px;
                 }
+                .error-msg {
+                    background: #ffebee; border: 1px solid #e57373; color: #b71c1c;
+                    padding: 10px 14px; border-radius: 4px; margin: 0 auto 16px; max-width: 800px; font-size: 13px;
+                }
+                .retiro {
+                    background: var(--bg-tarjeta); max-width: 800px; margin: 16px auto 0;
+                    border-radius: 6px; padding: 18px 24px; box-shadow: 0 1px 4px var(--sombra-tarjeta);
+                    border-left: 4px solid #b71c1c; font-size: 13px;
+                }
+                .retiro h2 { font-size: 14px; color: #b71c1c; margin-bottom: 8px; }
+                .retiro form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 8px; }
+                .retiro label { display: block; font-size: 11px; font-weight: bold; margin-bottom: 3px; }
+                .retiro input { padding: 7px 9px; font-size: 13px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--texto); }
+                .retiro input[name=motivo_retiro] { width: 340px; max-width: 100%; }
+                .retiro button { padding: 8px 16px; font-size: 13px; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; background: #b71c1c; color: #fff; }
+                .retiro button.secundario { background: var(--acento); }
+                .retiro .ayuda { color: var(--texto-muted); font-size: 12px; }
+                @media print { .retiro, .error-msg { display: none; } }
             </style>
         </head>
         <body>
             <?php if ($mensaje): ?>
                 <div class="exito">✅ <?= htmlspecialchars($mensaje) ?></div>
+            <?php endif; ?>
+            <?php if ($error): ?>
+                <div class="error-msg">⚠️ <?= htmlspecialchars($error) ?></div>
             <?php endif; ?>
 
             <div class="barra">
@@ -341,7 +362,7 @@ class EstudiantesPfsView {
                     <h2>Datos generales</h2>
                     <div class="grid">
                         <div class="dato"><b>Fecha de nacimiento</b><?= $fecha($e['nacimiento']) ?></div>
-                        <div class="dato"><b>Estado</b><?= (int)$e['activo'] === 1 ? 'Activo' : '<span class="estado-inactivo">Inactivo</span>' ?></div>
+                        <div class="dato"><b>Estado</b><?php if (!empty($e['fecha_retiro'])): ?><span class="estado-inactivo">Retirado el <?= $fecha($e['fecha_retiro']) ?></span><?php else: ?><?= (int)$e['activo'] === 1 ? 'Activo' : '<span class="estado-inactivo">Inactivo</span>' ?><?php endif; ?></div>
                         <?php
                         // La inscripción es cuando quedó registrado en el sistema
                         // (horaregistro, con hora). fechainscripcion viene en
@@ -405,6 +426,34 @@ class EstudiantesPfsView {
                     <?php endif; ?>
                 </div>
             </div>
+
+            <?php if ($puedeRetirar): ?>
+                <div class="retiro">
+                    <?php if (!empty($e['fecha_retiro'])): ?>
+                        <h2>🚪 Estudiante retirado</h2>
+                        <div>Fecha de retiro: <b><?= $fecha($e['fecha_retiro']) ?></b> · Motivo: <b><?= htmlspecialchars((string)$e['motivo_retiro']) ?></b> · Registró: <?= htmlspecialchars((string)$e['retirado_por']) ?></div>
+                        <form method="POST" action="estudiantespfs.php?action=reactivar" onsubmit="return confirm('¿Anular el retiro y volver a marcar al estudiante como activo?');">
+                            <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
+                            <button type="submit" class="secundario">↩ Anular retiro (vuelve a estudiar)</button>
+                        </form>
+                    <?php else: ?>
+                        <h2>🚪 Registrar retiro</h2>
+                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción del Panel del Administrador.</div>
+                        <form method="POST" action="estudiantespfs.php?action=retirar" onsubmit="return confirm('¿Registrar el retiro de este estudiante?');">
+                            <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
+                            <div>
+                                <label for="fecha_retiro">Fecha de retiro</label>
+                                <input type="date" id="fecha_retiro" name="fecha_retiro" max="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d') ?>" required>
+                            </div>
+                            <div>
+                                <label for="motivo_retiro">Motivo</label>
+                                <input type="text" id="motivo_retiro" name="motivo_retiro" minlength="3" maxlength="200" placeholder="ej. económico, trabajo, cambio de domicilio, salud..." required>
+                            </div>
+                            <button type="submit">Registrar retiro</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
             <?php Tema::script(); ?>
         </body>
         </html>
