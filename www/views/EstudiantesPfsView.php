@@ -230,7 +230,7 @@ class EstudiantesPfsView {
 
     // Ficha completa del estudiante, pensada para imprimir (botón "Imprimir"
     // + CSS de @media print que oculta la barra y el botón al imprimir).
-    public static function mostrarFicha(array $e, string $nombreCurso, ?string $mensaje = null, bool $puedeRetirar = false, ?string $error = null): void {
+    public static function mostrarFicha(array $e, string $nombreCurso, ?string $mensaje = null, bool $puedeRetirar = false, ?string $error = null, array $retiro = []): void {
         $dato = fn($valor) => $valor !== null && trim((string)$valor) !== '' ? htmlspecialchars($valor) : '—';
         $fecha = fn($valor) => $valor && $valor !== '0000-00-00' ? date('d/m/Y', strtotime($valor)) : '—';
         ?>
@@ -313,6 +313,20 @@ class EstudiantesPfsView {
                 .retiro button { padding: 8px 16px; font-size: 13px; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; background: #b71c1c; color: #fff; }
                 .retiro button.secundario { background: var(--acento); }
                 .retiro .ayuda { color: var(--texto-muted); font-size: 12px; }
+                .retiro h2.sub { margin-top: 18px; color: var(--acento); }
+                .retiro select { padding: 7px 9px; font-size: 13px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--texto); max-width: 320px; }
+                .retiro label.check { display: flex; gap: 6px; align-items: center; font-weight: normal; font-size: 12px; width: 100%; }
+                .retiro label.check input { width: auto; }
+                .retiro .estado-pago { background: var(--fila-alterna); border-radius: 4px; padding: 8px 12px; margin-bottom: 12px; }
+                .retiro .estado-pago a { color: var(--acento); }
+                .retiro .pago-ok { color: #2e7d32; font-weight: bold; }
+                .retiro .pago-debe { color: #b71c1c; font-weight: bold; }
+                .retiro .aviso { background: #fff8e1; border: 1px solid #ffca28; color: #8d6e00; padding: 8px 10px; border-radius: 4px; margin: 6px 0; font-size: 12px; }
+                .retiro form.enlace-form { margin-top: 10px; }
+                .retiro button.enlace { background: none; color: var(--texto-muted); font-weight: normal; text-decoration: underline; padding: 0; font-size: 12px; }
+                .retiro table.historial { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
+                .retiro table.historial th, .retiro table.historial td { border: 1px solid var(--tabla-borde); padding: 5px 7px; text-align: left; vertical-align: top; }
+                .retiro table.historial th { background: var(--tabla-header-bg); color: var(--tabla-header-texto); }
                 @media print { .retiro, .error-msg { display: none; } }
             </style>
         </head>
@@ -419,18 +433,67 @@ class EstudiantesPfsView {
                 </div>
             </div>
 
-            <?php if ($puedeRetirar): ?>
+            <?php if ($puedeRetirar):
+                $pago = $retiro['pago'] ?? ['ultimo_pago' => null, 'mes_pagado_hasta' => null, 'meses_debe' => null];
+                $debe = $pago['meses_debe'];
+                $alDia = $debe === 0;
+                $mesesNombre = [1 => 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+                $pagadoHasta = $pago['mes_pagado_hasta'] ? $mesesNombre[(int)substr($pago['mes_pagado_hasta'], 5, 2)] . ' ' . substr($pago['mes_pagado_hasta'], 0, 4) : '—';
+                $textoDebe = $debe === null ? 'Sin pagos registrados' : ($alDia ? 'Al día' : "Debe $debe " . ($debe === 1 ? 'mes' : 'meses'));
+                $historial = $retiro['historial'] ?? [];
+            ?>
                 <div class="retiro">
+                    <div class="estado-pago">
+                        Último pago: <b><?= $pago['ultimo_pago'] ? date('d/m/Y', strtotime($pago['ultimo_pago'])) : '—' ?></b>
+                        · Pagado hasta: <b><?= htmlspecialchars($pagadoHasta) ?></b>
+                        · <span class="<?= $alDia ? 'pago-ok' : 'pago-debe' ?>"><?= htmlspecialchars($textoDebe) ?></span>
+                        · <a href="consulta_pagos.php?action=detalle&carnet=<?= (int)$e['idestudiante'] ?>">Ver pagos</a>
+                    </div>
+
                     <?php if (!empty($e['fecha_retiro'])): ?>
                         <h2>🚪 Estudiante retirado</h2>
                         <div>Fecha de retiro: <b><?= $fecha($e['fecha_retiro']) ?></b> · Motivo: <b><?= htmlspecialchars((string)$e['motivo_retiro']) ?></b> · Registró: <?= htmlspecialchars((string)$e['retirado_por']) ?></div>
-                        <form method="POST" action="estudiantespfs.php?action=reactivar" onsubmit="return confirm('¿Anular el retiro y volver a marcar al estudiante como activo?');">
+
+                        <h2 class="sub">↩ Reactivar (el estudiante regresó)</h2>
+                        <?php if (!$alDia): ?>
+                            <div class="aviso">⚠️ <?= htmlspecialchars($textoDebe) ?>. Lo normal es reactivarlo cuando ya se puso al día; si se acordó otra cosa (convenio de pago), marca la autorización y queda anotado en el historial.</div>
+                        <?php endif; ?>
+                        <form method="POST" action="estudiantespfs.php?action=reactivar" onsubmit="return confirm('¿Reactivar al estudiante?');">
                             <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
-                            <button type="submit" class="secundario">↩ Anular retiro (vuelve a estudiar)</button>
+                            <input type="hidden" name="tipo" value="reingreso">
+                            <div>
+                                <label for="fecha_reingreso">Fecha de reingreso</label>
+                                <input type="date" id="fecha_reingreso" name="fecha_reingreso" max="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d') ?>" required>
+                            </div>
+                            <div>
+                                <label for="grupo_id">Agregar al grupo</label>
+                                <select id="grupo_id" name="grupo_id">
+                                    <option value="">— No agregar a ningún grupo —</option>
+                                    <?php foreach ($retiro['grupos'] ?? [] as $g): ?>
+                                        <option value="<?= (int)$g['id'] ?>" <?= (int)$g['id'] === (int)($retiro['grupoSugerido'] ?? 0) ? 'selected' : '' ?>>
+                                            <?= htmlspecialchars(($g['nombrecurso'] ?? 'Sin curso') . ' · ' . EstudiantesPfsModel::nombrePlan($g['plan']) . ' · ' . EstudiantesPfsModel::nombreJornada($g['jornada'])) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="nota_reingreso">Nota (opcional)</label>
+                                <input type="text" id="nota_reingreso" name="nota_reingreso" maxlength="150" placeholder="ej. se puso al día con recibo #...">
+                            </div>
+                            <?php if (!$alDia): ?>
+                                <label class="check"><input type="checkbox" name="autorizar_con_deuda" value="1" required> Autorizo reactivarlo aunque tiene pagos pendientes</label>
+                            <?php endif; ?>
+                            <button type="submit" class="secundario">↩ Reactivar estudiante</button>
+                        </form>
+
+                        <form method="POST" action="estudiantespfs.php?action=reactivar" class="enlace-form" onsubmit="return confirm('¿El retiro se registró por error? Se borra del historial y el estudiante vuelve a activo (sin agregarlo a su grupo).');">
+                            <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
+                            <input type="hidden" name="tipo" value="error">
+                            <button type="submit" class="enlace">El retiro se registró por error: anularlo</button>
                         </form>
                     <?php else: ?>
                         <h2>🚪 Registrar retiro</h2>
-                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción del Panel del Administrador.</div>
+                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción del Panel del Administrador. Para retirar a varios que dejaron de pagar, usa Administración → Retirar por mora.</div>
                         <form method="POST" action="estudiantespfs.php?action=retirar" onsubmit="return confirm('¿Registrar el retiro de este estudiante?');">
                             <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
                             <div>
@@ -443,6 +506,22 @@ class EstudiantesPfsView {
                             </div>
                             <button type="submit">Registrar retiro</button>
                         </form>
+                    <?php endif; ?>
+
+                    <?php if ($historial): ?>
+                        <h2 class="sub">Historial de retiros</h2>
+                        <table class="historial">
+                            <tr><th>Retiro</th><th>Motivo</th><th>Debía</th><th>Registró</th><th>Reingreso</th></tr>
+                            <?php foreach ($historial as $r): ?>
+                                <tr>
+                                    <td><?= $fecha($r['fecha_retiro']) ?><?= $r['origen'] === 'lista' ? ' <small>(por mora)</small>' : '' ?></td>
+                                    <td><?= htmlspecialchars($r['motivo']) ?></td>
+                                    <td><?= $r['meses_debe'] === null ? '—' : (int)$r['meses_debe'] . ' mes(es)' ?></td>
+                                    <td><?= htmlspecialchars($r['retirado_por']) ?></td>
+                                    <td><?= $r['fecha_reingreso'] ? $fecha($r['fecha_reingreso']) . ' · ' . htmlspecialchars((string)$r['reactivado_por']) . ($r['nota_reingreso'] ? '<br><small>' . htmlspecialchars($r['nota_reingreso']) . '</small>' : '') : '<span class="estado-inactivo">Sigue retirado</span>' ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </table>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>

@@ -1,5 +1,7 @@
 <?php
 require_once "models/EstudiantesPfsModel.php";
+require_once "models/ConsultaPagosModel.php";
+require_once "models/GruposModel.php";
 require_once "views/EstudiantesPfsView.php";
 require_once __DIR__ . "/../helpers/Auth.php";
 require_once __DIR__ . "/../config/Conexion.php";
@@ -127,16 +129,31 @@ class EstudiantesPfsController {
         $mensajes = [
             'creado' => 'Estudiante registrado correctamente. Esta es su ficha para imprimir y archivar.',
             'retiro' => 'Retiro registrado. El estudiante quedó inactivo y fuera de sus grupos.',
-            'reactivado' => 'Retiro anulado: el estudiante vuelve a estar activo. Si sigue estudiando, agrégalo de nuevo a su grupo.',
+            'reactivado' => 'Estudiante reactivado: vuelve a estar activo y el retiro queda en su historial.',
+            'reactivado_grupo' => 'Estudiante reactivado y agregado de nuevo a su grupo. El retiro queda en su historial.',
+            'anulado' => 'Retiro anulado (registrado por error): el estudiante vuelve a estar activo. Si sigue estudiando, agrégalo de nuevo a su grupo.',
         ];
         $errores = [
             'retiro' => 'No se pudo registrar el retiro: indica una fecha válida (no futura) y el motivo.',
+            'reactivar' => 'No se pudo reactivar: indica una fecha válida (no futura) y, si todavía debe meses, marca la autorización.',
             'permiso' => 'Tu usuario no tiene permiso para registrar retiros.',
         ];
         $mensaje = $mensajes[$_GET['msg'] ?? ''] ?? null;
         $error = $errores[$_GET['error'] ?? ''] ?? null;
 
-        EstudiantesPfsView::mostrarFicha($estudiante, $nombreCurso, $mensaje, Auth::puedeEditarEstudiantes(), $error);
+        $puede = Auth::puedeEditarEstudiantes();
+        $retiro = [
+            'pago' => ConsultaPagosModel::estadoPagoEstudiante($db, (int)$carnet),
+            'historial' => EstudiantesPfsModel::historialRetiros($db, (int)$carnet),
+            'grupos' => $puede && !empty($estudiante['fecha_retiro']) ? GruposModel::listar($db) : [],
+            'grupoSugerido' => GruposModel::obtener($db, (int)$estudiante['codcurso'], (int)$estudiante['plan'], (int)$estudiante['jornada'])['id'] ?? null,
+        ];
+
+        EstudiantesPfsView::mostrarFicha($estudiante, $nombreCurso, $mensaje, $puede, $error, $retiro);
+    }
+
+    private static function fechaValida(string $fecha): bool {
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) && strtotime($fecha) !== false && $fecha <= date('Y-m-d');
     }
 
     private function retirar() {
@@ -151,13 +168,13 @@ class EstudiantesPfsController {
         }
         $fecha = (string)($_POST['fecha_retiro'] ?? '');
         $motivo = trim((string)($_POST['motivo_retiro'] ?? ''));
-        $fechaOk = preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) && strtotime($fecha) !== false && $fecha <= date('Y-m-d');
-        if (!$fechaOk || mb_strlen($motivo) < 3 || mb_strlen($motivo) > 200) {
+        if (!self::fechaValida($fecha) || mb_strlen($motivo) < 3 || mb_strlen($motivo) > 200) {
             header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&error=retiro");
             exit;
         }
         $db = Conexion::conectar();
-        $ok = EstudiantesPfsModel::registrarRetiro($db, (int)$carnet, $fecha, $motivo, Auth::usuarioActual());
+        $mesesDebe = ConsultaPagosModel::estadoPagoEstudiante($db, (int)$carnet)['meses_debe'];
+        $ok = EstudiantesPfsModel::registrarRetiro($db, (int)$carnet, $fecha, $motivo, Auth::usuarioActual(), $mesesDebe);
         header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&" . ($ok ? 'msg=retiro' : 'error=retiro'));
         exit;
     }
@@ -172,8 +189,41 @@ class EstudiantesPfsController {
             header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&error=permiso");
             exit;
         }
-        EstudiantesPfsModel::anularRetiro(Conexion::conectar(), (int)$carnet);
-        header("Location: estudiantespfs.php?action=ficha&carnet=$carnet&msg=reactivado");
+        $db = Conexion::conectar();
+        $id = (int)$carnet;
+        $volver = "estudiantespfs.php?action=ficha&carnet=$carnet";
+
+        // "error" = el retiro se registró por equivocación (se borra del
+        // historial). "reingreso" = regresó de verdad (queda en historial).
+        if (($_POST['tipo'] ?? '') === 'error') {
+            EstudiantesPfsModel::anularRetiro($db, $id);
+            header("Location: $volver&msg=anulado");
+            exit;
+        }
+
+        $fecha = (string)($_POST['fecha_reingreso'] ?? '');
+        $nota = trim((string)($_POST['nota_reingreso'] ?? ''));
+        // Se espera que regrese al día con sus pagos; si todavía debe meses
+        // (o nunca ha pagado) hay que marcar la autorización explícitamente.
+        $pago = ConsultaPagosModel::estadoPagoEstudiante($db, $id);
+        $alDia = $pago['meses_debe'] === 0;
+        $autorizado = !empty($_POST['autorizar_con_deuda']);
+        if (!self::fechaValida($fecha) || mb_strlen($nota) > 200 || (!$alDia && !$autorizado)) {
+            header("Location: $volver&error=reactivar");
+            exit;
+        }
+        if (!$alDia) {
+            $deuda = $pago['meses_debe'] === null ? 'sin pagos registrados' : "debía {$pago['meses_debe']} mes(es)";
+            $nota = mb_substr(trim("Autorizado con deuda ($deuda). $nota"), 0, 200);
+        }
+
+        $grupoId = ctype_digit((string)($_POST['grupo_id'] ?? '')) ? (int)$_POST['grupo_id'] : null;
+        if ($grupoId !== null && !GruposModel::obtenerPorId($db, $grupoId)) {
+            $grupoId = null;
+        }
+
+        $ok = EstudiantesPfsModel::reactivar($db, $id, $fecha, $nota, Auth::usuarioActual(), $grupoId);
+        header("Location: $volver&" . ($ok ? ($grupoId ? 'msg=reactivado_grupo' : 'msg=reactivado') : 'error=reactivar'));
         exit;
     }
 
