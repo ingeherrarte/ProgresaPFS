@@ -84,11 +84,6 @@ class AdminController {
                 $this->retirosMora();
                 break;
 
-            case 'retiros_guardar':
-                Auth::requerirRol([Auth::ROL_EDITOR, Auth::ROL_ADMINISTRADOR]);
-                $this->retirosMoraGuardar();
-                break;
-
             // Editar un recibo altera un documento financiero ya impreso y
             // entregado, así que a diferencia de anular/editar estudiante
             // queda restringido al rol administrador.
@@ -146,75 +141,17 @@ class AdminController {
         return array_values(array_filter($filas, fn($f) => $f['meses_debe'] === null || $f['meses_debe'] >= $minMeses));
     }
 
-    private function retirosMora(?array $errores = null, ?string $mensaje = null) {
-        $minMeses = (int)($_GET['meses'] ?? $_POST['meses'] ?? 3);
+    private function retirosMora() {
+        $minMeses = (int)($_GET['meses'] ?? 3);
         if (!in_array($minMeses, self::MESES_MORA_OPCIONES, true)) {
             $minMeses = 3;
         }
         $db = Conexion::conectar();
-        if ($mensaje === null) {
-            $ok = ['retirados' => (int)($_GET['retirados'] ?? 0), 'omitidos' => (int)($_GET['omitidos'] ?? 0)];
-            if ($ok['retirados'] > 0) {
-                $mensaje = "Se retiraron {$ok['retirados']} estudiante(s)." . ($ok['omitidos'] > 0 ? " {$ok['omitidos']} no se retiraron (ya estaban retirados o se pusieron al día)." : '');
-            }
-        }
         AdminView::mostrarRetirosMora(
             $minMeses, self::MESES_MORA_OPCIONES,
             $this->candidatosMora($db, $minMeses),
-            EstudiantesPfsModel::retirosRecientes($db),
-            $errores ?? [], $mensaje
+            EstudiantesPfsModel::retirosRecientes($db)
         );
-    }
-
-    private function retirosMoraGuardar() {
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            header("Location: admin.php?action=retiros");
-            exit;
-        }
-        $minMeses = (int)($_POST['meses'] ?? 3);
-        $fecha = (string)($_POST['fecha_retiro'] ?? '');
-        $motivo = trim((string)($_POST['motivo_retiro'] ?? ''));
-        $marcados = array_filter(array_map('strval', (array)($_POST['carnets'] ?? [])), 'ctype_digit');
-
-        $errores = [];
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) || strtotime($fecha) === false || $fecha > date('Y-m-d')) {
-            $errores[] = 'La fecha de retiro no es válida (no puede ser futura).';
-        }
-        if (mb_strlen($motivo) < 3 || mb_strlen($motivo) > 200) {
-            $errores[] = 'Indica el motivo (3 a 200 caracteres).';
-        }
-        if (!$marcados) {
-            $errores[] = 'Marca al menos un estudiante.';
-        }
-        if ($errores) {
-            $this->retirosMora($errores);
-            return;
-        }
-
-        // Solo se retira a quien SIGUE en la lista al guardar (por si alguien
-        // pagó mientras la página estaba abierta): se recalcula y se cruza.
-        $db = Conexion::conectar();
-        $vigentes = [];
-        foreach ($this->candidatosMora($db, in_array($minMeses, self::MESES_MORA_OPCIONES, true) ? $minMeses : 3) as $f) {
-            $vigentes[(string)$f['idestudiante']] = $f['meses_debe'];
-        }
-        $aRetirar = [];
-        $yaNoDeben = 0;
-        foreach (array_unique($marcados) as $carnet) {
-            if (array_key_exists($carnet, $vigentes)) {
-                $aRetirar[(int)$carnet] = $vigentes[$carnet];
-            } else {
-                $yaNoDeben++;
-            }
-        }
-
-        $res = EstudiantesPfsModel::retirarVarios($db, $aRetirar, $fecha, $motivo, Auth::usuarioActual());
-        if ($res['error']) {
-            $this->retirosMora(['No se pudo registrar el retiro. No se guardó ningún cambio; intenta de nuevo.']);
-            return;
-        }
-        header("Location: admin.php?action=retiros&meses=$minMeses&retirados={$res['retirados']}&omitidos=" . ($res['omitidos'] + $yaNoDeben));
-        exit;
     }
 
     private function anularBuscar() {
