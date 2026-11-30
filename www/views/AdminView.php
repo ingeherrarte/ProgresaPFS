@@ -132,7 +132,7 @@ class AdminView {
                         </a>
                         <a class="acceso" href="admin.php?action=retiros">
                             <div class="icono">🚪</div>
-                            <div class="titulo">Retirar por mora</div>
+                            <div class="titulo">Sugeridos para retiro (mora)</div>
                         </a>
                     <?php endif; ?>
                     <a class="acceso" href="usuarios.php?action=password">
@@ -177,9 +177,11 @@ class AdminView {
         <?php
     }
 
-    // Administración → Retirar por mora: estudiantes activos en Grupos que
-    // deben N meses o más, con casillas para retirarlos en bloque.
-    public static function mostrarRetirosMora(int $minMeses, array $opciones, array $filas, array $recientes, array $errores, ?string $mensaje): void {
+    // Administración → Sugeridos para retiro: estudiantes activos en Grupos
+    // que deben N meses o más. Es solo una lista de sugerencia: el retiro se
+    // decide y registra uno por uno desde la ficha (decisión del usuario,
+    // 2026-11-30), nunca en bloque desde aquí.
+    public static function mostrarRetirosMora(int $minMeses, array $opciones, array $filas, array $recientes): void {
         $mesesNombre = [1 => 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
         $hasta = fn($f) => $f ? $mesesNombre[(int)substr($f, 5, 2)] . ' ' . substr($f, 0, 4) : '—';
         $fecha = fn($f) => $f ? date('d/m/Y', strtotime($f)) : '—';
@@ -189,7 +191,7 @@ class AdminView {
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Retirar por mora — CETECPRO</title>
+            <title>Sugeridos para retiro — CETECPRO</title>
             <?php Tema::scriptInicial(); ?>
             <?php self::estilos(); ?>
             <style>
@@ -198,25 +200,17 @@ class AdminView {
                 .filtros .campo { flex: 0 1 220px; min-width: 160px; }
                 .resumen { font-size: 13px; color: var(--texto-muted); margin-bottom: 10px; }
                 td.num, th.num { text-align: right; }
-                td.chk, th.chk { text-align: center; width: 34px; }
-                td.chk input, th.chk input { width: auto; }
                 .debe { color: #b71c1c; font-weight: bold; }
                 .sin-pagos { color: #8d6e00; font-weight: bold; }
-                .acciones-retiro { margin-top: 16px; }
                 a.link { color: var(--acento); }
                 tr.oculta { display: none; }
             </style>
         </head>
         <body>
             <?php self::barra(); ?>
-            <h1>🚪 Retirar por mora</h1>
+            <h1>🚪 Sugeridos para retiro (mora)</h1>
 
             <div class="card">
-                <?php if ($mensaje): ?><div class="exito">✅ <?= htmlspecialchars($mensaje) ?></div><?php endif; ?>
-                <?php if ($errores): ?>
-                    <div class="errores">No se guardó:<ul><?php foreach ($errores as $err): ?><li><?= htmlspecialchars($err) ?></li><?php endforeach; ?></ul></div>
-                <?php endif; ?>
-
                 <form method="GET" class="filtros">
                     <input type="hidden" name="action" value="retiros">
                     <div class="campo">
@@ -235,22 +229,20 @@ class AdminView {
 
                 <div class="resumen">
                     Estudiantes activos en Grupos que deben <b><?= $minMeses ?> meses o más</b> o que no tienen ningún pago: <b><?= count($filas) ?></b>.
-                    Mismo cálculo que Reportes (según el mes que pagan, no la fecha del recibo). Al retirarlos quedan inactivos, salen de su grupo y cuentan en la deserción del Panel.
-                    Si uno regresa y se pone al día, se reactiva desde su ficha.
+                    Mismo cálculo que Reportes (según el mes que pagan, no la fecha del recibo).
+                    Es solo una <b>sugerencia</b>: antes de retirar a alguien confirma con el estudiante o su grupo. El retiro se registra desde su <b>ficha</b> (botón "Registrar retiro"), y ahí mismo se reactiva si regresa y se pone al día.
                 </div>
 
                 <?php if (!$filas): ?>
                     <div class="sin-datos">No hay estudiantes con <?= $minMeses ?> meses o más de atraso.</div>
                 <?php else: ?>
-                <form method="POST" action="admin.php?action=retiros_guardar" id="form-retiros">
-                    <input type="hidden" name="meses" value="<?= $minMeses ?>">
+                <div id="lista-mora">
                     <div class="tabla-scroll">
                     <table>
                         <thead>
                             <tr>
-                                <th class="chk"><input type="checkbox" id="todos" title="Marcar todos los visibles"></th>
                                 <th>Carné</th><th>Estudiante</th><th>Curso</th><th>Plan / jornada</th><th>Teléfono</th>
-                                <th>Último pago</th><th>Pagado hasta</th><th class="num">Debe</th>
+                                <th>Último pago</th><th>Pagado hasta</th><th class="num">Debe</th><th></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -259,7 +251,6 @@ class AdminView {
                             $buscar = mb_strtolower($f['idestudiante'] . ' ' . $nombre . ' ' . ($f['nombrecurso'] ?? ''));
                         ?>
                             <tr data-buscar="<?= htmlspecialchars($buscar) ?>">
-                                <td class="chk"><input type="checkbox" name="carnets[]" value="<?= (int)$f['idestudiante'] ?>" class="marca"></td>
                                 <td><a class="link" href="estudiantespfs.php?action=ficha&carnet=<?= (int)$f['idestudiante'] ?>" target="_blank"><?= (int)$f['idestudiante'] ?></a></td>
                                 <td><?= htmlspecialchars($nombre) ?></td>
                                 <td><?= htmlspecialchars($f['nombrecurso'] ?? '—') ?></td>
@@ -268,27 +259,14 @@ class AdminView {
                                 <td><?= $fecha($f['ultimo_pago']) ?></td>
                                 <td><?= htmlspecialchars($hasta($f['mes_pagado_hasta'])) ?></td>
                                 <td class="num"><?= $f['meses_debe'] === null ? '<span class="sin-pagos">Sin pagos</span>' : '<span class="debe">' . (int)$f['meses_debe'] . ' meses</span>' ?></td>
+                                <td><a class="link" href="estudiantespfs.php?action=ficha&carnet=<?= (int)$f['idestudiante'] ?>" target="_blank">Ver ficha →</a></td>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>
                     </table>
                     </div>
 
-                    <fieldset class="acciones-retiro">
-                        <legend>Retirar a los marcados (<span id="cuenta">0</span>)</legend>
-                        <div class="fila">
-                            <div class="campo">
-                                <label for="fecha_retiro">Fecha de retiro</label>
-                                <input type="date" id="fecha_retiro" name="fecha_retiro" max="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d') ?>" required>
-                            </div>
-                            <div class="campo" style="flex: 2;">
-                                <label for="motivo_retiro">Motivo</label>
-                                <input type="text" id="motivo_retiro" name="motivo_retiro" minlength="3" maxlength="200" value="Mora: <?= $minMeses ?> meses o más sin pagar" required>
-                            </div>
-                        </div>
-                        <button type="submit" class="peligro">Retirar a los estudiantes marcados</button>
-                    </fieldset>
-                </form>
+                </div>
                 <?php endif; ?>
             </div>
 
@@ -305,7 +283,7 @@ class AdminView {
                             <tr>
                                 <td><a class="link" href="estudiantespfs.php?action=ficha&carnet=<?= (int)$r['idestudiante'] ?>"><?= (int)$r['idestudiante'] ?></a></td>
                                 <td><?= htmlspecialchars(trim($r['nombre'] . ' ' . $r['apellidos'])) ?></td>
-                                <td><?= $fecha($r['fecha_retiro']) ?><?= $r['origen'] === 'lista' ? ' <small>(por mora)</small>' : '' ?></td>
+                                <td><?= $fecha($r['fecha_retiro']) ?></td>
                                 <td><?= htmlspecialchars($r['motivo']) ?></td>
                                 <td><?= htmlspecialchars($r['retirado_por']) ?></td>
                                 <td><?= $r['fecha_reingreso'] ? 'Reingresó el ' . $fecha($r['fecha_reingreso']) : '<a class="link" href="estudiantespfs.php?action=ficha&carnet=' . (int)$r['idestudiante'] . '">Retirado · reactivar desde la ficha</a>' ?></td>
@@ -320,25 +298,12 @@ class AdminView {
             <script>
                 (function () {
                     const filtro = document.getElementById('filtro');
-                    const todos = document.getElementById('todos');
-                    const cuenta = document.getElementById('cuenta');
-                    const form = document.getElementById('form-retiros');
-                    if (!form) return;
-                    const filas = Array.from(form.querySelectorAll('tbody tr'));
-                    const contar = () => { cuenta.textContent = form.querySelectorAll('.marca:checked').length; };
+                    const lista = document.getElementById('lista-mora');
+                    if (!lista) return;
+                    const filas = Array.from(lista.querySelectorAll('tbody tr'));
                     filtro.addEventListener('input', () => {
                         const t = filtro.value.trim().toLowerCase();
                         filas.forEach(tr => tr.classList.toggle('oculta', t !== '' && !tr.dataset.buscar.includes(t)));
-                    });
-                    todos.addEventListener('change', () => {
-                        filas.forEach(tr => { if (!tr.classList.contains('oculta')) tr.querySelector('.marca').checked = todos.checked; });
-                        contar();
-                    });
-                    form.addEventListener('change', e => { if (e.target.classList.contains('marca')) contar(); });
-                    form.addEventListener('submit', e => {
-                        const n = form.querySelectorAll('.marca:checked').length;
-                        if (n === 0) { e.preventDefault(); alert('Marca al menos un estudiante.'); return; }
-                        if (!confirm('¿Retirar a ' + n + ' estudiante(s)? Quedan inactivos y salen de su grupo.')) e.preventDefault();
                     });
                 })();
             </script>

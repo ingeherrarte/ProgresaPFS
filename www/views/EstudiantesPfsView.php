@@ -493,7 +493,7 @@ class EstudiantesPfsView {
                         </form>
                     <?php else: ?>
                         <h2>🚪 Registrar retiro</h2>
-                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción del Panel del Administrador. Para retirar a varios que dejaron de pagar, usa Administración → Retirar por mora.</div>
+                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción del Panel del Administrador. La lista de quienes deben 3 meses o más está en Administración → Sugeridos para retiro.</div>
                         <form method="POST" action="estudiantespfs.php?action=retirar" onsubmit="return confirm('¿Registrar el retiro de este estudiante?');">
                             <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
                             <div>
@@ -514,7 +514,7 @@ class EstudiantesPfsView {
                             <tr><th>Retiro</th><th>Motivo</th><th>Debía</th><th>Registró</th><th>Reingreso</th></tr>
                             <?php foreach ($historial as $r): ?>
                                 <tr>
-                                    <td><?= $fecha($r['fecha_retiro']) ?><?= $r['origen'] === 'lista' ? ' <small>(por mora)</small>' : '' ?></td>
+                                    <td><?= $fecha($r['fecha_retiro']) ?></td>
                                     <td><?= htmlspecialchars($r['motivo']) ?></td>
                                     <td><?= $r['meses_debe'] === null ? '—' : (int)$r['meses_debe'] . ' mes(es)' ?></td>
                                     <td><?= htmlspecialchars($r['retirado_por']) ?></td>

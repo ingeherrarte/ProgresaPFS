@@ -47,9 +47,6 @@ class EstudiantesPfsModel {
     // deje de aparecer en Asistencia/Notas/Reportes, y deja una fila en
     // estudiantes_retiros (historial que sobrevive a un reingreso).
     // Requiere database/estudiantespfs_retiro.sql.
-    //
-    // No abre transacción propia: retirarVarios() envuelve varios retiros en
-    // una sola. Usar registrarRetiro() para uno solo.
     private static function aplicarRetiro(PDO $db, int $id, string $fecha, string $motivo, string $usuario, string $origen, ?int $mesesDebe): bool {
         $stmt = $db->prepare(
             "UPDATE estudiantespfs SET activo = '0', fecha_retiro = ?, motivo_retiro = ?, retirado_por = ?
@@ -84,30 +81,6 @@ class EstudiantesPfsModel {
             error_log("Error al registrar retiro: " . $e->getMessage());
             return false;
         }
-    }
-
-    // Retiro en bloque desde Administración → Retirar por mora.
-    // $estudiantes = [idestudiante => meses_debe|null]. Todo o nada: si
-    // falla la base a medio camino no quedan retiros a medias. Los que ya
-    // estaban retirados se cuentan aparte (no es error).
-    public static function retirarVarios(PDO $db, array $estudiantes, string $fecha, string $motivo, string $usuario): array {
-        $res = ['retirados' => 0, 'omitidos' => 0, 'error' => false];
-        $db->beginTransaction();
-        try {
-            foreach ($estudiantes as $id => $mesesDebe) {
-                if (self::aplicarRetiro($db, (int)$id, $fecha, $motivo, $usuario, 'lista', $mesesDebe)) {
-                    $res['retirados']++;
-                } else {
-                    $res['omitidos']++;
-                }
-            }
-            $db->commit();
-        } catch (PDOException $e) {
-            $db->rollBack();
-            error_log("Error en retiro en bloque: " . $e->getMessage());
-            return ['retirados' => 0, 'omitidos' => 0, 'error' => true];
-        }
-        return $res;
     }
 
     // Reingreso: el estudiante regresó (normalmente tras ponerse al día).
@@ -177,7 +150,7 @@ class EstudiantesPfsModel {
     }
 
     // Últimos retiros registrados (vigentes o ya reingresados), para la
-    // lista de Administración → Retirar por mora.
+    // lista de Administración → Sugeridos para retiro.
     public static function retirosRecientes(PDO $db, int $limite = 30): array {
         $stmt = $db->prepare(
             "SELECT r.*, e.nombre, e.apellidos
