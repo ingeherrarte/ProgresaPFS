@@ -120,6 +120,12 @@ class InicioView {
                 <div class="icono">📝</div>
                 <div class="titulo">Notas</div>
             </a>
+            <?php foreach (self::accesosAdministrador() as $item): ?>
+                <a class="acceso" href="<?= htmlspecialchars($item['href']) ?>">
+                    <div class="icono"><?= $item['icono'] ?></div>
+                    <div class="titulo"><?= htmlspecialchars($item['titulo']) ?></div>
+                </a>
+            <?php endforeach; ?>
             <a class="acceso" href="admin.php">
                 <div class="icono">⚙️</div>
                 <div class="titulo">Administración</div>
@@ -159,6 +165,28 @@ class InicioView {
         </body>
         </html>
         <?php
+    }
+
+    // Accesos que solo ve el rol administrador en el menú principal (las tres
+    // vistas de Inicio). Igual que en Administración: el Panel muestra montos
+    // de todos los cursos. Las páginas validan el rol por su cuenta; esto
+    // solo decide qué se muestra en el menú.
+    private static function accesosAdministrador(): array {
+        if (!Auth::esAdministrador()) {
+            return [];
+        }
+        return [
+            ['icono' => '🧭', 'titulo' => 'Panel del Administrador', 'href' => 'panel_admin.php'],
+            ['icono' => '📊', 'titulo' => 'Dashboard de Ingresos', 'href' => 'dashboard.php'],
+        ];
+    }
+
+    // Menú del panel moderno: los accesos de todos + los del administrador,
+    // justo antes de "Administración".
+    private static function navItems(): array {
+        $items = self::$navItems;
+        $admin = array_pop($items);
+        return array_merge($items, self::accesosAdministrador(), [$admin]);
     }
 
     // Vista alterna tipo panel admin (estilo Laravel/Vue: sidebar + topbar) para
@@ -306,7 +334,7 @@ class InicioView {
             <aside class="sidebar">
                 <div class="marca"><span class="punto"></span> CETECPRO</div>
                 <nav class="nav">
-                    <?php foreach (self::$navItems as $item): ?>
+                    <?php foreach (self::navItems() as $item): ?>
                         <a class="nav-item" href="<?= htmlspecialchars($item['href']) ?>">
                             <span class="icono"><?= $item['icono'] ?></span>
                             <span><?= htmlspecialchars($item['titulo']) ?></span>
@@ -369,7 +397,7 @@ class InicioView {
 
                     <div class="seccion-titulo">Accesos rápidos</div>
                     <div class="accesos-grid">
-                        <?php foreach (self::$navItems as $item): ?>
+                        <?php foreach (self::navItems() as $item): ?>
                             <a class="acceso-card" href="<?= htmlspecialchars($item['href']) ?>">
                                 <span class="icono"><?= $item['icono'] ?></span>
                                 <span class="titulo"><?= htmlspecialchars($item['titulo']) ?></span>
