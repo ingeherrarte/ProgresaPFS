@@ -229,6 +229,10 @@ class ConciliacionView {
                     <div class="icono">💸</div>
                     <div class="titulo">Gastos</div>
                 </a>
+                <a class="acceso-mini" href="conciliacion.php?action=boletasRepetidas">
+                    <div class="icono">🔁</div>
+                    <div class="titulo">Boletas repetidas</div>
+                </a>
                 <a class="acceso-mini" href="cuadre_depositos.php">
                     <div class="icono">🧮</div>
                     <div class="titulo">Cuadre de Depósitos</div>
@@ -1681,6 +1685,125 @@ class ConciliacionView {
 
     // $porBanco: [cuenta => ['banco'=>string, 'totales'=>[mes=>['credito'=>x,'debito'=>y]]]] (ver
     // ConciliacionController::gastos). Solo informativo — no hay nada en el sistema contra qué comparar un gasto.
+    // Grupos de recibos activos con el mismo No. de boleta (mismo banco
+    // destino o sin dato). "Sospechosa" = los recibos se registraron en
+    // días distintos: casi siempre es la misma constancia presentada otra
+    // vez. Las del mismo día suelen ser pagos divididos (hermanos, empresa).
+    public static function mostrarBoletasRepetidas(array $grupos, string $desde, string $hasta, bool $soloSospechosas, int $totalSospechosas): void {
+        ?>
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Boletas repetidas — CETECPRO</title>
+            <?php Tema::scriptInicial(); ?>
+            <?php self::estilos(); ?>
+        </head>
+        <body>
+            <?php self::barra(); ?>
+            <h1>Boletas repetidas</h1>
+
+            <div class="card">
+                <a href="conciliacion.php" style="font-size:13px;color:var(--acento);font-weight:bold;">← Volver a Conciliación</a>
+                <p style="font-size:12.5px;color:var(--sin-datos);margin:12px 0 0;">
+                    Recibos activos que usan el mismo No. de boleta en el mismo banco destino.
+                    <span class="pill falta">Sospechosa</span> = los recibos se registraron en <b>días distintos</b>
+                    (probablemente la misma constancia presentada otra vez).
+                    <span class="pill propio">Mismo día</span> = normalmente un pago dividido (hermanos, empresa que paga a varios).
+                </p>
+                <form method="GET" action="conciliacion.php" style="margin-top:14px;">
+                    <input type="hidden" name="action" value="boletasRepetidas">
+                    <div class="fila" style="align-items:flex-end;">
+                        <div class="campo" style="max-width:180px;">
+                            <label for="desde">Registrado desde</label>
+                            <input type="date" id="desde" name="desde" value="<?= htmlspecialchars($desde) ?>" style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="max-width:180px;">
+                            <label for="hasta">hasta</label>
+                            <input type="date" id="hasta" name="hasta" value="<?= htmlspecialchars($hasta) ?>" style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="max-width:200px;">
+                            <label for="solo">Mostrar</label>
+                            <select id="solo" name="solo" style="margin-bottom:0;">
+                                <option value="">Todas</option>
+                                <option value="sospechosas" <?= $soloSospechosas ? 'selected' : '' ?>>Solo sospechosas</option>
+                            </select>
+                        </div>
+                        <div class="campo" style="flex:0 0 auto;">
+                            <button type="submit">Filtrar</button>
+                        </div>
+                    </div>
+                </form>
+                <p style="margin:14px 0 0;font-size:14px;">
+                    <b><?= $totalSospechosas ?></b> sospechosa<?= $totalSospechosas === 1 ? '' : 's' ?> en el período
+                    <?php if (!$soloSospechosas): ?> · <b><?= count($grupos) ?></b> boletas repetidas en total<?php endif; ?>
+                </p>
+            </div>
+
+            <div class="card">
+                <?php if (empty($grupos)): ?>
+                    <p class="sin-datos">No hay boletas repetidas en este período.</p>
+                <?php else: ?>
+                    <div class="tabla-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Boleta</th><th>Recibo</th><th>Carné</th><th>Mes que paga</th><th>Monto</th>
+                                <th>Banco destino</th><th>Registrado</th><th>Cajero</th><th>Foto</th><th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($grupos as $g): ?>
+                                <?php $filas = count($g['recibos']); ?>
+                                <?php foreach ($g['recibos'] as $i => $r): ?>
+                                    <tr class="<?= $g['sospechoso'] ? 'fila-falta' : 'fila-propio' ?>">
+                                        <?php if ($i === 0): ?>
+                                            <td rowspan="<?= $filas ?>" style="vertical-align:top;">
+                                                <b><?= htmlspecialchars($g['nodeposito']) ?></b><br>
+                                                <?php if ($g['sospechoso']): ?>
+                                                    <span class="pill falta">Sospechosa</span>
+                                                <?php else: ?>
+                                                    <span class="pill propio">Mismo día</span>
+                                                <?php endif; ?>
+                                                <div class="numeros" style="margin-top:6px;">Suma recibos: Q <?= number_format($g['total'], 2) ?></div>
+                                                <?php if ($g['linea']): ?>
+                                                    <div class="numeros">
+                                                        Banco: Q <?= number_format((float)$g['linea']['monto'], 2) ?>
+                                                        (<?= htmlspecialchars(DepositosModel::bancoDeCuenta($g['linea']['cuenta']) ?? $g['linea']['cuenta']) ?>
+                                                        <?= date('d/m/Y', strtotime($g['linea']['fecha'])) ?>)
+                                                    </div>
+                                                    <?php if ($g['excede_linea']): ?>
+                                                        <span class="pill falta" title="Los recibos suman más que lo que entró al banco con esa referencia">⚠ Recibos &gt; banco</span>
+                                                    <?php endif; ?>
+                                                <?php else: ?>
+                                                    <div class="numeros">Sin línea del banco con esa referencia</div>
+                                                <?php endif; ?>
+                                            </td>
+                                        <?php endif; ?>
+                                        <td><a href="recibospfs.php?action=ver&amp;numero=<?= (int)$r['numero'] ?>" target="_blank" rel="noopener" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$r['numero'] ?></a></td>
+                                        <td><?= htmlspecialchars($r['carne']) ?></td>
+                                        <td><?= htmlspecialchars(self::$meses[(int)$r['mesquepaga']] ?? (string)$r['mesquepaga']) ?></td>
+                                        <td class="num">Q <?= number_format((float)$r['deposito'], 2) ?></td>
+                                        <td><?= $r['cuenta_destino'] ? htmlspecialchars(DepositosModel::bancoDeCuenta($r['cuenta_destino']) ?? $r['cuenta_destino']) : '<span style="color:var(--sin-datos);">(sin dato)</span>' ?></td>
+                                        <td><?= date('d/m/Y H:i', strtotime($r['horaregistro'])) ?></td>
+                                        <td><?= htmlspecialchars($r['usuario']) ?></td>
+                                        <td><?= $r['foto_deposito'] ? '✅' : '<span style="color:var(--estado-falta-texto);font-weight:bold;">No</span>' ?></td>
+                                        <td><?= htmlspecialchars($r['estado_transferencia'] ?? '') ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <?php Tema::script(); ?>
+        </body>
+        </html>
+        <?php
+    }
+
     public static function mostrarGastos(array $porBanco, int $anio): void {
         ?>
         <!DOCTYPE html>

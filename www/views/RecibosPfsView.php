@@ -90,6 +90,12 @@ class RecibosPfsView {
                 padding: 10px 14px; border-radius: 4px; margin-bottom: 18px; font-size: 13px;
             }
             .errores ul { margin: 6px 0 0 18px; }
+            .boleta-bloqueada, .boleta-aviso {
+                padding: 12px 14px; border-radius: 4px; margin-bottom: 18px; font-size: 13px;
+            }
+            .boleta-bloqueada { background: #ffebee; border: 2px solid #c62828; color: #b71c1c; }
+            .boleta-aviso { background: #fff8e1; border: 2px solid #f9a825; color: #6d4c00; }
+            .boleta-bloqueada ul, .boleta-aviso ul { margin: 6px 0 0 18px; }
             .campo.destacado label { font-weight: bold; color: var(--acento); }
             .campo.destacado input, .campo.destacado select { font-weight: bold; }
             .card.ancho { max-width: 960px; }
@@ -103,7 +109,8 @@ class RecibosPfsView {
         <?php
     }
 
-    public static function mostrarFormulario(array $errores = [], array $data = []): void {
+    // $boletaRepetida: ver RecibosPfsController::revisarBoletaRepetida().
+    public static function mostrarFormulario(array $errores = [], array $data = [], ?array $boletaRepetida = null): void {
         // Si no viene un periodo de pago de un intento previo (o de un carné
         // precargado desde el buscador de estudiantes), se predetermina a hoy.
         if (!isset($data['diapago'])) {
@@ -168,6 +175,44 @@ class RecibosPfsView {
                 <?php endif; ?>
 
                 <form method="POST" action="recibospfs.php?action=guardar" id="formRecibo" enctype="multipart/form-data">
+                    <?php if ($boletaRepetida !== null): ?>
+                        <div class="<?= $boletaRepetida['bloqueado'] ? 'boleta-bloqueada' : 'boleta-aviso' ?>">
+                            <b><?= $boletaRepetida['bloqueado'] ? '⛔ Boleta ya utilizada' : '⚠️ Boleta repetida hoy' ?>:</b>
+                            el No. <b><?= htmlspecialchars((string)$boletaRepetida['nodeposito']) ?></b> ya está en
+                            <?= count($boletaRepetida['recibos']) === 1 ? 'este recibo' : 'estos recibos' ?>:
+                            <ul>
+                                <?php foreach ($boletaRepetida['recibos'] as $r): ?>
+                                    <li>
+                                        Recibo <b>#<?= (int)$r['numero'] ?></b> — carné <?= htmlspecialchars($r['carne']) ?>,
+                                        mes <?= htmlspecialchars(self::$meses[(int)$r['mesquepaga'] - 1] ?? (string)$r['mesquepaga']) ?>,
+                                        Q <?= number_format((float)$r['deposito'], 2) ?>,
+                                        registrado el <?= date('d/m/Y H:i', strtotime($r['horaregistro'])) ?> por <?= htmlspecialchars($r['usuario']) ?>
+                                        <?= (int)$r['mismo_dia'] ? '' : ' <b>(otro día)</b>' ?>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                            <?php if ($boletaRepetida['bloqueado'] && !$boletaRepetida['puede_confirmar']): ?>
+                                <p style="margin:8px 0 0;">
+                                    La misma constancia no se puede usar para pagar otro recibo. Pide al estudiante la boleta
+                                    o transferencia de <b>este</b> pago. Si crees que es correcto, avisa a un administrador:
+                                    solo él puede registrarlo.
+                                </p>
+                            <?php elseif ($boletaRepetida['puede_confirmar']): ?>
+                                <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-weight:bold;cursor:pointer;">
+                                    <input type="checkbox" name="confirmar_boleta_repetida" value="<?= htmlspecialchars((string)$boletaRepetida['nodeposito']) ?>" required style="width:auto;margin-top:3px;">
+                                    <span>
+                                        <?php if ($boletaRepetida['bloqueado']): ?>
+                                            Soy administrador y confirmo que esta boleta corresponde también a este recibo.
+                                        <?php else: ?>
+                                            Confirmo que es la MISMA transferencia dividida entre varios recibos
+                                            (ej. hermanos o empresa que paga a varios) y que el total cuadra con la constancia.
+                                        <?php endif; ?>
+                                    </span>
+                                </label>
+                                <p style="margin:6px 0 0;font-size:12px;">Si adjuntaste foto, vuelve a seleccionarla antes de guardar.</p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
                     <fieldset>
                         <legend>Estudiante</legend>
                         <div class="fila">

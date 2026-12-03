@@ -77,6 +77,104 @@ class RecibosPfsModel {
         throw new RuntimeException("No se pudo generar un número de recibo único.");
     }
 
+    // Recibos ACTIVOS que ya usan el mismo No. de boleta en el mismo banco
+    // destino. Un número igual en otro banco no cuenta (cada banco numera
+    // por su lado). Si alguno de los dos no tiene cuenta_destino (recibos
+    // viejos, antes de que fuera obligatoria) no se puede descartar, así
+    // que sí cuenta. `mismo_dia` = registrado hoy: un pago dividido
+    // legítimo (hermanos, una empresa que paga a varios trabajadores) se
+    // registra en la misma sesión; si la boleta se usó OTRO día, lo normal
+    // es que el estudiante esté presentando la misma constancia otra vez
+    // (caso real: #42436 agosto y #42528 septiembre, 17 días después).
+    public static function recibosConMismaBoleta(PDO $db, int $nodeposito, ?string $cuentaDestino, ?int $excluirNumero = null): array {
+        if ($nodeposito <= 0) {
+            return [];
+        }
+        $stmt = $db->prepare(
+            "SELECT numero, carne, mesquepaga, deposito, fechadep, cuenta_destino, usuario, horaregistro,
+                    (DATE(horaregistro) = CURDATE()) AS mismo_dia
+             FROM recibospfs
+             WHERE nodeposito = ? AND anulado = 0 AND deposito > 0
+               AND numero <> ?
+               AND (cuenta_destino IS NULL OR cuenta_destino = '' OR ? = '' OR cuenta_destino = ?)
+             ORDER BY numero"
+        );
+        $cuenta = (string)($cuentaDestino ?? '');
+        $stmt->execute([$nodeposito, (int)($excluirNumero ?? 0), $cuenta, $cuenta]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Reporte de Conciliación: grupos de recibos activos que comparten el
+    // No. de boleta (mismo banco destino, o sin dato), con al menos un
+    // recibo registrado en el rango. Trae el grupo COMPLETO aunque algún
+    // recibo quede fuera del rango, para ver contra qué se repitió.
+    // Cada grupo: nodeposito, recibos[], sospechoso (registrados en días
+    // distintos), total, y la línea del banco cuya referencia coincide.
+    public static function boletasRepetidas(PDO $db, string $desde, string $hasta): array {
+        $stmt = $db->prepare(
+            "SELECT DISTINCT r.nodeposito
+             FROM recibospfs r
+             JOIN recibospfs o ON o.nodeposito = r.nodeposito AND o.numero <> r.numero
+                              AND o.anulado = 0 AND o.deposito > 0
+                              AND (o.cuenta_destino IS NULL OR o.cuenta_destino = '' OR r.cuenta_destino IS NULL
+                                   OR r.cuenta_destino = '' OR o.cuenta_destino = r.cuenta_destino)
+             WHERE r.anulado = 0 AND r.deposito > 0 AND r.nodeposito > 0
+               AND r.horaregistro >= ? AND r.horaregistro < DATE_ADD(?, INTERVAL 1 DAY)"
+        );
+        $stmt->execute([$desde, $hasta]);
+        $boletas = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (empty($boletas)) {
+            return [];
+        }
+
+        $marcadores = implode(',', array_fill(0, count($boletas), '?'));
+        $stmt = $db->prepare(
+            "SELECT numero, carne, mesquepaga, deposito, nodeposito, fechadep, cuenta_destino,
+                    usuario, horaregistro, foto_deposito, estado_transferencia
+             FROM recibospfs
+             WHERE anulado = 0 AND deposito > 0 AND nodeposito IN ($marcadores)
+             ORDER BY nodeposito, numero"
+        );
+        $stmt->execute($boletas);
+
+        $grupos = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $grupos[$r['nodeposito']][] = $r;
+        }
+
+        $stmtLinea = $db->prepare(
+            "SELECT id, cuenta, fecha, monto, referencia FROM estados_cuenta
+             WHERE tipo = 'credito' AND TRIM(LEADING '0' FROM referencia) = ?
+             ORDER BY fecha LIMIT 1"
+        );
+
+        $resultado = [];
+        foreach ($grupos as $boleta => $recibos) {
+            $dias = array_unique(array_map(fn($r) => substr($r['horaregistro'], 0, 10), $recibos));
+            $total = array_sum(array_map(fn($r) => (float)$r['deposito'], $recibos));
+            $stmtLinea->execute([(string)$boleta]);
+            $linea = $stmtLinea->fetch(PDO::FETCH_ASSOC) ?: null;
+            $resultado[] = [
+                'nodeposito' => (string)$boleta,
+                'recibos' => $recibos,
+                'sospechoso' => count($dias) > 1,
+                'total' => $total,
+                'linea' => $linea,
+                'excede_linea' => $linea !== null && $total > (float)$linea['monto'] + 0.01,
+                'ultimo_registro' => max(array_column($recibos, 'horaregistro')),
+            ];
+        }
+
+        // Primero las sospechosas, luego las más recientes.
+        usort($resultado, function ($a, $b) {
+            if ($a['sospechoso'] !== $b['sospechoso']) {
+                return $a['sospechoso'] ? -1 : 1;
+            }
+            return strcmp($b['ultimo_registro'], $a['ultimo_registro']);
+        });
+        return $resultado;
+    }
+
     public static function obtenerPorNumero(PDO $db, int $numero): ?array {
         $stmt = $db->prepare("SELECT * FROM recibospfs WHERE numero = ?");
         $stmt->execute([$numero]);

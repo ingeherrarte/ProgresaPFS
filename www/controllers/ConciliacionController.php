@@ -94,6 +94,9 @@ class ConciliacionController {
             case 'reporte':
                 $this->reporte();
                 break;
+            case 'boletasRepetidas':
+                $this->boletasRepetidas();
+                break;
             case 'comparativo':
                 $this->comparativo();
                 break;
@@ -1122,6 +1125,23 @@ class ConciliacionController {
     // fecha en que se VERIFICÓ (no la fecha del depósito), con default de
     // los últimos 7 días (es un reporte de "qué se hizo estos días", no un
     // histórico completo).
+    // Recibos activos que comparten No. de boleta en el mismo banco destino.
+    // Rango por fecha de REGISTRO del recibo (default: 1 de enero del año
+    // actual a hoy). Ver RecibosPfsModel::boletasRepetidas().
+    private function boletasRepetidas() {
+        [$desde, $hasta] = $this->rango($_GET['desde'] ?? null, $_GET['hasta'] ?? null);
+        $soloSospechosas = ($_GET['solo'] ?? '') === 'sospechosas';
+
+        $db = Conexion::conectar();
+        $grupos = RecibosPfsModel::boletasRepetidas($db, $desde, $hasta);
+        $totalSospechosas = count(array_filter($grupos, fn($g) => $g['sospechoso']));
+        if ($soloSospechosas) {
+            $grupos = array_values(array_filter($grupos, fn($g) => $g['sospechoso']));
+        }
+
+        ConciliacionView::mostrarBoletasRepetidas($grupos, $desde, $hasta, $soloSospechosas, $totalSospechosas);
+    }
+
     private function reporte() {
         if (!Auth::esAdministrador()) {
             header("Location: inicio.php?error=permiso");
