@@ -166,6 +166,42 @@ class RecibosPfsController {
         return $errores;
     }
 
+    // Boleta ya usada en otro recibo activo del mismo banco destino:
+    //  - registrada HOY (pago dividido: hermanos, empresa que paga a varios
+    //    trabajadores): se puede guardar si el cajero marca la casilla de
+    //    confirmación;
+    //  - registrada OTRO día: se bloquea. Solo un administrador puede
+    //    guardarlo, también marcando la casilla.
+    // Una alerta que se podía pasar por alto no sirvió (el #42528 reusó la
+    // boleta del #42436 y nadie lo notó por más de un mes), por eso el caso
+    // de otro día bloquea al cajero en vez de solo advertir.
+    // La casilla lleva como valor el No. de boleta confirmado: si el cajero
+    // cambia la boleta después de confirmar, la confirmación ya no aplica.
+    // Devuelve null si la boleta no se repite.
+    private function revisarBoletaRepetida(array $post, PDO $db): ?array {
+        if ((float)($post['deposito'] ?? 0) <= 0) {
+            return null;
+        }
+        $nodeposito = (int)($post['nodeposito'] ?? 0);
+        $previos = RecibosPfsModel::recibosConMismaBoleta($db, $nodeposito, trim($post['cuenta_destino'] ?? ''));
+        if (empty($previos)) {
+            return null;
+        }
+
+        $otroDia = array_filter($previos, fn($r) => !(int)$r['mismo_dia']);
+        $bloqueado = !empty($otroDia);
+        $esAdmin = Auth::esAdministrador();
+        $confirmado = (string)($post['confirmar_boleta_repetida'] ?? '') === (string)$nodeposito;
+
+        return [
+            'recibos' => $previos,
+            'bloqueado' => $bloqueado,
+            'puede_confirmar' => !$bloqueado || $esAdmin,
+            'puede_guardar' => $confirmado && (!$bloqueado || $esAdmin),
+            'nodeposito' => $nodeposito,
+        ];
+    }
+
     private function guardar() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header("Location: recibospfs.php");
@@ -197,9 +233,16 @@ class RecibosPfsController {
             $errores[] = $errorFoto;
         }
 
+        $boletaRepetida = empty($errores) ? $this->revisarBoletaRepetida($_POST, $db) : null;
+        if ($boletaRepetida !== null && !$boletaRepetida['puede_guardar']) {
+            $errores[] = $boletaRepetida['bloqueado']
+                ? "Este No. de boleta ya se usó en otro recibo de otro día. No se puede registrar de nuevo."
+                : "Este No. de boleta ya se usó hoy en otro recibo. Confirma abajo que es la misma transferencia dividida.";
+        }
+
         if (!empty($errores)) {
             SubidaImagen::eliminar(self::CARPETA_COMPROBANTES, $fotoDeposito, $db);
-            RecibosPfsView::mostrarFormulario($errores, $_POST);
+            RecibosPfsView::mostrarFormulario($errores, $_POST, $boletaRepetida);
             return;
         }
 
