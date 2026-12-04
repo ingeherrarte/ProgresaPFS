@@ -1782,7 +1782,14 @@ class ConciliacionView {
                                             </td>
                                         <?php endif; ?>
                                         <td><a href="recibospfs.php?action=ver&amp;numero=<?= (int)$r['numero'] ?>" target="_blank" rel="noopener" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$r['numero'] ?></a></td>
-                                        <td><?= htmlspecialchars($r['carne']) ?></td>
+                                        <td>
+                                            <?= htmlspecialchars($r['carne']) ?>
+                                            <?php if ((int)$r['carne_inexistente']): ?>
+                                                <br><span class="pill falta" title="Ningún estudiante tiene este carné: el recibo no aparece en el historial de nadie">Carné no existe</span>
+                                            <?php else: ?>
+                                                <div class="numeros"><?= htmlspecialchars($r['estudiante']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td><?= htmlspecialchars(self::$meses[(int)$r['mesquepaga']] ?? (string)$r['mesquepaga']) ?></td>
                                         <td class="num">Q <?= number_format((float)$r['deposito'], 2) ?></td>
                                         <td><?= $r['cuenta_destino'] ? htmlspecialchars(DepositosModel::bancoDeCuenta($r['cuenta_destino']) ?? $r['cuenta_destino']) : '<span style="color:var(--sin-datos);">(sin dato)</span>' ?></td>
