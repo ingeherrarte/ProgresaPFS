@@ -150,6 +150,14 @@ class RecibosPfsController {
         if ($deposito > 0 && trim($post['nodeposito'] ?? '') === '') {
             $errores[] = "Debe indicar el número de depósito.";
         }
+        // Un No. de depósito con el monto en Efectivo/Cheque deja el recibo
+        // como pago en efectivo: no se revisa la boleta repetida, no entra a
+        // Conciliación y el recibo no muestra los datos de la transferencia.
+        // Probado en QA 2026-12-03: así se podía saltar el bloqueo de boleta.
+        if ($deposito <= 0 && (int)($post['nodeposito'] ?? 0) > 0) {
+            $errores[] = "Ingresó un No. de depósito, pero el monto está en Efectivo/Cheque y Depósito está en Q 0.00. "
+                . "Si fue transferencia o depósito, ponga el monto en \"Depósito\"; si fue en efectivo, borre el No. de depósito.";
+        }
         if ($deposito > 0 && trim($post['fechadep'] ?? '') === '') {
             $errores[] = "Debe indicar la fecha de depósito.";
         }
