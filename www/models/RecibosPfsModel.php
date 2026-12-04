@@ -129,11 +129,14 @@ class RecibosPfsModel {
 
         $marcadores = implode(',', array_fill(0, count($boletas), '?'));
         $stmt = $db->prepare(
-            "SELECT numero, carne, mesquepaga, deposito, nodeposito, fechadep, cuenta_destino,
-                    usuario, horaregistro, foto_deposito, estado_transferencia
-             FROM recibospfs
-             WHERE anulado = 0 AND deposito > 0 AND nodeposito IN ($marcadores)
-             ORDER BY nodeposito, numero"
+            "SELECT r.numero, r.carne, r.mesquepaga, r.deposito, r.nodeposito, r.fechadep, r.cuenta_destino,
+                    r.usuario, r.horaregistro, r.foto_deposito, r.estado_transferencia,
+                    TRIM(CONCAT(COALESCE(e.nombre, ''), ' ', COALESCE(e.apellidos, ''))) AS estudiante,
+                    (e.idestudiante IS NULL) AS carne_inexistente
+             FROM recibospfs r
+             LEFT JOIN estudiantespfs e ON e.idestudiante = r.carne
+             WHERE r.anulado = 0 AND r.deposito > 0 AND r.nodeposito IN ($marcadores)
+             ORDER BY r.nodeposito, r.numero"
         );
         $stmt->execute($boletas);
 
