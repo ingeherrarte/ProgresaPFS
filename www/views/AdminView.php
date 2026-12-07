@@ -715,7 +715,7 @@ class AdminView {
                                     <?php if ($fechaInvalida($recibo['fechadep'])): ?>
                                         <div class="aviso-fecha">⚠️ No hay fecha registrada en el recibo original<?= (float)$recibo['deposito'] > 0 ? '. Indique la fecha correcta para poder guardar' : '' ?>.</div>
                                     <?php endif; ?>
-                                    <input type="date" id="fechadep" name="fechadep" value="<?= $fecha($recibo['fechadep']) ?>">
+                                    <input type="date" id="fechadep" name="fechadep" value="<?= $fecha($recibo['fechadep']) ?>"<?= !empty($recibo['horaregistro']) ? ' max="' . htmlspecialchars(substr((string)$recibo['horaregistro'], 0, 10)) . '"' : '' ?> title="No puede ser posterior a la fecha en que se emitió el recibo">
                                 </div>
                             </div>
                             <div class="fila">

@@ -304,7 +304,7 @@ class RecibosPfsView {
                             </div>
                             <div class="campo destacado">
                                 <label for="fechadep">Fecha de depósito</label>
-                                <input type="date" id="fechadep" name="fechadep" value="<?= $fechadep ?>">
+                                <input type="date" id="fechadep" name="fechadep" value="<?= $fechadep ?>" max="<?= date('Y-m-d') ?>" title="No puede ser posterior a la fecha del recibo (hoy)">
                             </div>
                             <div class="campo destacado">
                                 <label for="cuenta_destino">Cuenta que recibió la transferencia</label>

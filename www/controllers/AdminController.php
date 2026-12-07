@@ -393,7 +393,7 @@ class AdminController {
         if ($recibo['anulado']) {
             $errores = ["Este recibo está anulado y no puede editarse."];
         } else {
-            $errores = RecibosPfsModel::validarEdicion($post, $db);
+            $errores = RecibosPfsModel::validarEdicion($post, $db, substr((string)$recibo['horaregistro'], 0, 10));
         }
         if ($errorFoto) {
             $errores[] = $errorFoto;

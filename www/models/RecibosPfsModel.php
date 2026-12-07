@@ -303,7 +303,10 @@ class RecibosPfsModel {
     // (RecibosPfsController::validar), adaptadas al formulario de edición:
     // aquí las fechas llegan como <input type="date"> en vez de día y mes
     // por nombre.
-    public static function validarEdicion(array $post, PDO $db): array {
+    // $fechaRecibo: DATE(horaregistro) del recibo que se edita — la fecha de
+    // depósito no puede quedar posterior a ella (ver
+    // ConciliacionModel::fechaDepositoInvalida).
+    public static function validarEdicion(array $post, PDO $db, ?string $fechaRecibo = null): array {
         $errores = [];
 
         $carne = trim($post['carne'] ?? '');
@@ -354,6 +357,10 @@ class RecibosPfsModel {
         }
         if ($deposito > 0 && !self::esFechaValida(trim($post['fechadep'] ?? ''))) {
             $errores[] = "Debe indicar una fecha de depósito válida.";
+        } elseif ($deposito > 0 && $fechaRecibo !== null && trim($post['fechadep']) > $fechaRecibo) {
+            $errores[] = "La fecha de depósito (" . date('d/m/Y', strtotime(trim($post['fechadep'])))
+                . ") no puede ser posterior a la fecha en que se emitió el recibo ("
+                . date('d/m/Y', strtotime($fechaRecibo)) . ").";
         }
         if ($cheque > 0 && trim($post['nocheque'] ?? '') === '') {
             $errores[] = "Debe indicar el número de cheque.";
