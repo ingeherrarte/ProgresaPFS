@@ -273,6 +273,7 @@ class ConciliacionView {
                         <thead>
                             <tr>
                                 <th>Recibo</th>
+                                <th>Fecha recibo</th>
                                 <th>Fecha depósito</th>
                                 <th>Monto</th>
                                 <th>Cuenta destino</th>
@@ -283,12 +284,14 @@ class ConciliacionView {
                         <tbody>
                             <?php foreach ($pendientes as $r): ?>
                                 <?php $candidatos = $r['candidatos']; ?>
+                                <?php $fechaInvalida = !empty($r['fecha_invalida']); ?>
                                 <tr class="<?= !empty($candidatos) ? 'fila-ok' : 'fila-falta' ?>">
                                     <td>
                                         <a href="recibospfs.php?action=ver&amp;numero=<?= (int)$r['numero'] ?>" target="_blank" rel="noopener" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$r['numero'] ?></a>
                                         <div class="numeros">carné <?= htmlspecialchars($r['carne']) ?></div>
                                     </td>
-                                    <td><?= date('d/m/Y', strtotime($r['fecha'])) ?></td>
+                                    <td><?= date('d/m/Y', strtotime($r['fecha_recibo'])) ?></td>
+                                    <td<?= $fechaInvalida ? ' style="color:#c0392b;font-weight:bold;"' : '' ?>><?= date('d/m/Y', strtotime($r['fecha'])) ?></td>
                                     <td class="num">Q <?= number_format($r['monto'], 2) ?></td>
                                     <td>
                                         <?php if ($r['cuenta_destino']): ?>
@@ -298,7 +301,10 @@ class ConciliacionView {
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <?php if (empty($candidatos)): ?>
+                                        <?php if ($fechaInvalida): ?>
+                                            <span class="pill falta" title="Un recibo no puede pagarse con un depósito posterior a su emisión">✗ Fecha de depósito posterior al recibo</span>
+                                            <div class="numeros">Corrige la fecha de depósito del recibo para poder conciliarlo.</div>
+                                        <?php elseif (empty($candidatos)): ?>
                                             <span class="pill falta">✗ Falta importar</span>
                                         <?php elseif (count($candidatos) === 1): ?>
                                             <?php $c = $candidatos[0]; ?>
@@ -361,6 +367,8 @@ class ConciliacionView {
                                             </form>
                                         <?php elseif (!empty($candidatos)): ?>
                                             <span class="pill falta">Requiere admin</span>
+                                        <?php elseif ($fechaInvalida && $esAdmin): ?>
+                                            <a href="admin.php?action=editar_recibo&amp;numero=<?= (int)$r['numero'] ?>" target="_blank" rel="noopener" style="color:var(--acento);font-weight:bold;">Corregir recibo</a>
                                         <?php else: ?>
                                             —
                                         <?php endif; ?>
@@ -786,14 +794,26 @@ class ConciliacionView {
                     <?php else: ?>
                         <div class="tabla-scroll">
                         <table>
-                            <thead><tr><th></th><th>Recibo</th><th>Carné</th><th>Fecha depósito</th><th>Monto</th><th>Cuenta destino</th><th>No. boleta</th></tr></thead>
+                            <thead><tr><th></th><th>Recibo</th><th>Carné</th><th>Fecha recibo</th><th>Fecha depósito</th><th>Monto</th><th>Cuenta destino</th><th>No. boleta</th></tr></thead>
                             <tbody>
                                 <?php foreach ($recibos as $r): ?>
                                     <tr>
-                                        <td><input type="checkbox" name="recibos[]" value="<?= (int)$r['numero'] ?>"></td>
+                                        <td>
+                                            <?php if (!empty($r['fecha_invalida'])): ?>
+                                                <input type="checkbox" disabled title="Fecha de depósito posterior al recibo: corrígela en Editar recibo">
+                                            <?php else: ?>
+                                                <input type="checkbox" name="recibos[]" value="<?= (int)$r['numero'] ?>">
+                                            <?php endif; ?>
+                                        </td>
                                         <td>#<?= (int)$r['numero'] ?></td>
                                         <td><?= htmlspecialchars($r['carne']) ?></td>
-                                        <td><?= date('d/m/Y', strtotime($r['fechadep'])) ?></td>
+                                        <td><?= date('d/m/Y', strtotime($r['fecha_recibo'])) ?></td>
+                                        <td>
+                                            <?= date('d/m/Y', strtotime($r['fechadep'])) ?>
+                                            <?php if (!empty($r['fecha_invalida'])): ?>
+                                                <div><span class="pill falta">✗ posterior al recibo</span></div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td class="num">Q <?= number_format((float)$r['monto'], 2) ?></td>
                                         <td><?= $r['cuenta_destino'] ? htmlspecialchars(DepositosModel::bancoDeCuenta($r['cuenta_destino']) ?? $r['cuenta_destino']) : '<span style="color:var(--sin-datos);">(sin dato)</span>' ?></td>
                                         <td><?= htmlspecialchars((string)$r['nodeposito']) ?></td>

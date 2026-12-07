@@ -160,6 +160,11 @@ class RecibosPfsController {
         }
         if ($deposito > 0 && trim($post['fechadep'] ?? '') === '') {
             $errores[] = "Debe indicar la fecha de depósito.";
+        } elseif ($deposito > 0 && trim($post['fechadep']) > date('Y-m-d')) {
+            // El recibo se emite hoy: el depósito/transferencia ya tuvo que
+            // haberse hecho (ver ConciliacionModel::fechaDepositoInvalida).
+            $errores[] = "La fecha de depósito (" . date('d/m/Y', strtotime(trim($post['fechadep'])))
+                . ") no puede ser posterior a la fecha del recibo (hoy).";
         }
         if ($cheque > 0 && trim($post['nocheque'] ?? '') === '') {
             $errores[] = "Debe indicar el número de cheque.";

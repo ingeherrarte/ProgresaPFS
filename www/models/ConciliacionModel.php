@@ -30,6 +30,30 @@ class ConciliacionModel {
     // candidata — nunca se asigna en silencio.
     private const MAX_CANDIDATOS_MOSTRADOS = 20;
 
+    // Regla de fechas recibo ↔ depósito: el recibo se emite DESPUÉS de que
+    // el estudiante depositó/transfirió, nunca antes. Por eso:
+    //   1) fechadep (fecha de la boleta) debe ser <= fecha del recibo
+    //      (DATE(horaregistro): es la que no se puede editar y la que
+    //      siempre tiene valor; fechadelpago tiene filas legacy en
+    //      0000-00-00).
+    //   2) la línea del banco solo puede ser posterior al recibo dentro de
+    //      la tolerancia ACH (acreditación tardía de una transferencia que
+    //      ya existía al emitir el recibo).
+    // Antes no se validaba al capturar: el #40802 (recibo del 19/02/2026)
+    // quedó con fechadep 06/12/2026 y aparecía en la conciliación de
+    // diciembre, ofreciéndole líneas de un depósito de 10 meses después.
+    // Un recibo así no recibe candidatas ni se puede vincular hasta que se
+    // corrija su fecha de depósito en Editar Recibo.
+    public static function fechaDepositoInvalida(?string $fechadep, ?string $fechaRecibo): bool {
+        return $fechadep !== null && $fechaRecibo !== null && $fechadep > $fechaRecibo;
+    }
+
+    // Fecha más tardía que puede tener la línea del banco de un recibo
+    // emitido en $fechaRecibo (Y-m-d).
+    private static function fechaMaximaLinea(string $fechaRecibo): string {
+        return date('Y-m-d', strtotime($fechaRecibo . ' +' . self::TOLERANCIA_DIAS_ACH . ' days'));
+    }
+
     // Recibos pendientes de verificar, UNO POR FILA (no agrupados por
     // fecha+monto). $desde/$hasta acotan el período que se está conciliando
     // (normalmente el que cubre el estado de cuenta subido) — la migración
@@ -42,7 +66,8 @@ class ConciliacionModel {
         // filas legacy con typos de digitación (años tipo 2052, 2041) que
         // sin este filtro contaminan la lista.
         $stmt = $db->prepare(
-            "SELECT numero, carne, fechadep AS fecha, deposito AS monto, cuenta_destino, nodeposito
+            "SELECT numero, carne, fechadep AS fecha, DATE(horaregistro) AS fecha_recibo,
+                    deposito AS monto, cuenta_destino, nodeposito
              FROM recibospfs
              WHERE deposito > 0 AND estado_transferencia = 'pendiente' AND anulado = 0
                    AND fechadep >= ? AND fechadep <= ? AND fechadep <= CURDATE()
@@ -86,7 +111,13 @@ class ConciliacionModel {
     public static function pendientesConCandidatos(PDO $db, string $desde, string $hasta): array {
         $pendientes = self::pendientesIndividuales($db, $desde, $hasta);
         foreach ($pendientes as &$r) {
-            $r['candidatos'] = self::listarCandidatos($db, $r['fecha'], $r['monto'], $r['cuenta_destino']);
+            // Fecha de boleta posterior al recibo: es un error de digitación,
+            // cualquier línea que "cuadre" por monto sería otra transferencia.
+            // No se ofrecen candidatas; la vista pide corregir el recibo.
+            $r['fecha_invalida'] = self::fechaDepositoInvalida($r['fecha'], $r['fecha_recibo']);
+            $r['candidatos'] = $r['fecha_invalida']
+                ? []
+                : self::listarCandidatos($db, $r['fecha'], $r['monto'], $r['cuenta_destino']);
         }
         unset($r);
 
@@ -139,7 +170,9 @@ class ConciliacionModel {
             $params[] = $monto;
         }
         $stmt = $db->prepare(
-            "SELECT numero, carne, fechadep, deposito AS monto, cuenta_destino, nodeposito
+            "SELECT numero, carne, fechadep, DATE(horaregistro) AS fecha_recibo,
+                    (fechadep > DATE(horaregistro)) AS fecha_invalida,
+                    deposito AS monto, cuenta_destino, nodeposito
              FROM recibospfs
              WHERE " . implode(' AND ', $condiciones) . "
              ORDER BY fechadep DESC
@@ -221,7 +254,7 @@ class ConciliacionModel {
 
             $marcadores = implode(',', array_fill(0, count($numerosRecibo), '?'));
             $stmtRecibos = $db->prepare(
-                "SELECT numero, deposito, cuenta_destino, nodeposito FROM recibospfs
+                "SELECT numero, deposito, cuenta_destino, nodeposito, fechadep, DATE(horaregistro) AS fecha_recibo FROM recibospfs
                  WHERE numero IN ($marcadores) AND estado_transferencia = 'pendiente' AND anulado = 0
                  FOR UPDATE"
             );
@@ -231,6 +264,28 @@ class ConciliacionModel {
             if (count($recibos) !== count($numerosRecibo)) {
                 $db->rollBack();
                 return ['ok' => false, 'error' => 'Uno o más recibos ya no están pendientes (puede que alguien más los haya verificado).'];
+            }
+
+            // Regla de fechas (ver fechaDepositoInvalida): bloqueo duro, no
+            // advertencia — no hay caso legítimo en que un recibo se pague
+            // con un depósito posterior a su emisión.
+            $erroresFecha = [];
+            foreach ($recibos as $r) {
+                $num = (int)$r['numero'];
+                $fRecibo = date('d/m/Y', strtotime($r['fecha_recibo']));
+                if (self::fechaDepositoInvalida($r['fechadep'], $r['fecha_recibo'])) {
+                    $erroresFecha[] = "El recibo #$num se emitió el $fRecibo pero su fecha de depósito es "
+                        . date('d/m/Y', strtotime($r['fechadep'])) . " (posterior al recibo). "
+                        . "Corrige la fecha de depósito en Administración → Editar recibo antes de conciliarlo.";
+                } elseif ($linea['fecha'] > self::fechaMaximaLinea($r['fecha_recibo'])) {
+                    $erroresFecha[] = "La línea del banco es del " . date('d/m/Y', strtotime($linea['fecha']))
+                        . ", posterior al recibo #$num emitido el $fRecibo: un recibo no puede pagarse con un depósito "
+                        . "o transferencia hecho después de su emisión.";
+                }
+            }
+            if (!empty($erroresFecha)) {
+                $db->rollBack();
+                return ['ok' => false, 'error' => implode(' ', $erroresFecha)];
             }
 
             if (!$ignorarAdvertencias) {
