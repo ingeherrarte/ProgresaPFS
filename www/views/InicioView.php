@@ -43,6 +43,8 @@ class InicioView {
             .tarjeta .etiqueta { font-size: 10.5px; color: var(--sin-datos); font-weight: bold; text-transform: uppercase; letter-spacing: .3px; }
             .tarjeta .valor { font-size: 19px; font-weight: bold; color: var(--acento); margin: 2px 0 1px; }
             .tarjeta .detalle { font-size: 10.5px; color: var(--sin-datos); line-height: 1.3; }
+            a.tarjeta-link { display: block; text-decoration: none; transition: transform .15s, box-shadow .15s; }
+            a.tarjeta-link:hover { transform: translateY(-2px); box-shadow: 0 4px 12px var(--sombra-tarjeta); }
             .cambiar-vista { text-align: center; margin-top: 24px; }
             .cambiar-vista a {
                 font-size: 13px; color: var(--acento); text-decoration: none; font-weight: bold;
@@ -498,16 +500,16 @@ class InicioView {
                         <div class="valor"><?= (int)$stats['pagosAlDia'] ?></div>
                         <div class="detalle">de los miembros activos en Grupos</div>
                     </div>
-                    <div class="tarjeta">
+                    <a class="tarjeta tarjeta-link" href="consulta_pagos.php?action=reportes&amp;estado=debe_1_mes" title="Ver la lista de estudiantes">
                         <div class="etiqueta">Deben 1 mes</div>
                         <div class="valor"><?= (int)$stats['pagosDebe1Mes'] ?></div>
-                        <div class="detalle">de los miembros activos en Grupos</div>
-                    </div>
-                    <div class="tarjeta">
+                        <div class="detalle">de los miembros activos · ver lista →</div>
+                    </a>
+                    <a class="tarjeta tarjeta-link" href="consulta_pagos.php?action=reportes&amp;estado=debe_2_3_meses" title="Ver la lista de estudiantes">
                         <div class="etiqueta">Deben 2-3 meses</div>
                         <div class="valor"><?= (int)$stats['pagosDebe2_3Meses'] ?></div>
-                        <div class="detalle">de los miembros activos en Grupos</div>
-                    </div>
+                        <div class="detalle">de los miembros activos · ver lista →</div>
+                    </a>
                     <div class="tarjeta">
                         <div class="etiqueta">Pagaron graduación</div>
                         <div class="valor"><?= (int)$stats['pagosGraduacion'] ?></div>

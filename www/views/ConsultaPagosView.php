@@ -297,7 +297,7 @@ class ConsultaPagosView {
     // data-* por fila, igual patrón que GruposView::bloqueCandidatos —
     // sin esto habría que recargar la página por cada combinación de
     // filtros, y son solo un par de cientos de filas, no hace falta.
-    public static function mostrarReportes(array $filas, array $cursos, string $patronGraduacion, string $patronLibro): void {
+    public static function mostrarReportes(array $filas, array $cursos, string $patronGraduacion, string $patronLibro, string $estadoInicial = ''): void {
         ?>
         <!DOCTYPE html>
         <html lang="es">
@@ -396,22 +396,22 @@ class ConsultaPagosView {
                         <label>Estado</label>
                         <div style="display:flex;gap:10px;flex-wrap:wrap;">
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fEstado" class="fEstado" value="" checked style="width:auto;"> Todos
+                                <input type="radio" name="fEstado" class="fEstado" value=""<?= $estadoInicial === '' ? ' checked' : '' ?> style="width:auto;"> Todos
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fEstado" class="fEstado" value="al_dia" style="width:auto;"> Al día
+                                <input type="radio" name="fEstado" class="fEstado" value="al_dia"<?= $estadoInicial === 'al_dia' ? ' checked' : '' ?> style="width:auto;"> Al día
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fEstado" class="fEstado" value="debe_1_mes" style="width:auto;"> Debe 1 mes
+                                <input type="radio" name="fEstado" class="fEstado" value="debe_1_mes"<?= $estadoInicial === 'debe_1_mes' ? ' checked' : '' ?> style="width:auto;"> Debe 1 mes
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fEstado" class="fEstado" value="debe_2_3_meses" style="width:auto;"> Debe 2-3 meses
+                                <input type="radio" name="fEstado" class="fEstado" value="debe_2_3_meses"<?= $estadoInicial === 'debe_2_3_meses' ? ' checked' : '' ?> style="width:auto;"> Debe 2-3 meses
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fEstado" class="fEstado" value="mora_mayor" style="width:auto;"> Mora (4+ meses)
+                                <input type="radio" name="fEstado" class="fEstado" value="mora_mayor"<?= $estadoInicial === 'mora_mayor' ? ' checked' : '' ?> style="width:auto;"> Mora (4+ meses)
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fEstado" class="fEstado" value="sin_pagos" style="width:auto;"> Sin pagos
+                                <input type="radio" name="fEstado" class="fEstado" value="sin_pagos"<?= $estadoInicial === 'sin_pagos' ? ' checked' : '' ?> style="width:auto;"> Sin pagos
                             </label>
                         </div>
                     </div>
