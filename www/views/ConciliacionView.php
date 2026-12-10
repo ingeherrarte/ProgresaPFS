@@ -165,6 +165,7 @@ class ConciliacionView {
         ?>
         <style>
             div.dt-container { font-size: 13px; color: inherit; }
+            #lugarMostrarPendientes select { width: 100%; }
             div.dt-container .dt-search input,
             div.dt-container .dt-length select { background: var(--input-bg, transparent); color: inherit; border: 1px solid var(--tabla-borde); border-radius: 4px; padding: 4px 6px; width: auto; margin: 0 4px; }
             div.dt-container .dt-paging .dt-paging-button { color: inherit !important; border-radius: 4px; }
@@ -321,6 +322,10 @@ class ConciliacionView {
                         </div>
                         <div class="campo" style="flex:0 0 auto;">
                             <button type="submit">Filtrar</button>
+                        </div>
+                        <?php // Aquí se mueve el selector "Mostrar N recibos" de la DataTable (ver script). ?>
+                        <div class="campo" id="lugarMostrarPendientes" style="max-width:140px;" hidden>
+                            <label for="mostrarPendientes">Mostrar recibos</label>
                         </div>
                     </div>
                 </form>
@@ -640,6 +645,22 @@ class ConciliacionView {
                             paginate: { first: '«', previous: '‹', next: '›', last: '»' },
                         },
                     });
+                    // "Mostrar N recibos" a la par de "Revisar desde/hasta": se
+                    // mueve SOLO el <select> de DataTables (conserva su evento)
+                    // bajo una etiqueta igual a la de las fechas, y se oculta el
+                    // resto del control original ("Mostrar ... recibos"). Sin
+                    // name para que no viaje en el GET del filtro de fechas.
+                    const lugarMostrar = document.getElementById('lugarMostrarPendientes');
+                    const mostrar = el.closest('.dt-container')?.querySelector('.dt-length');
+                    const selMostrar = mostrar?.querySelector('select');
+                    if (lugarMostrar && selMostrar) {
+                        selMostrar.removeAttribute('name');
+                        selMostrar.id = 'mostrarPendientes';
+                        selMostrar.style.marginBottom = '0';
+                        lugarMostrar.appendChild(selMostrar);
+                        lugarMostrar.hidden = false;
+                        mostrar.style.display = 'none';
+                    }
                     const selCuenta = document.getElementById('filtroCuenta');
                     const selLinea = document.getElementById('filtroLinea');
                     // Valor guardado de cada filtro (stateSave) → regex '^X$' o '\bX\b'.
