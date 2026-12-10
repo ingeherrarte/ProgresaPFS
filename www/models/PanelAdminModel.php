@@ -292,7 +292,6 @@ class PanelAdminModel {
         // estado de cuenta y no se puede conciliar desde aquí.
         $rezago = [];
         if ($primera !== null) {
-            $minUltima = $ultimas ? min($ultimas) : null;
             $stmt = $db->prepare(
                 "SELECT numero, carne, fechadep, deposito, cuenta_destino, nodeposito
                    FROM recibospfs
@@ -310,8 +309,7 @@ class PanelAdminModel {
                     continue;
                 }
                 $cuenta = $r['cuenta_destino'] ?: null;
-                $ultima = $cuenta !== null ? ($ultimas[$cuenta] ?? null) : $minUltima;
-                $importado = $ultima !== null && $r['fechadep'] <= $ultima;
+                $importado = ConciliacionModel::estadoCuentaCubre($ultimas, $r['fechadep'], $cuenta);
                 $banco = $cuenta !== null ? (DepositosModel::bancoDeCuenta($cuenta) ?? $cuenta) : 'banco no indicado';
                 $alertas[] = [
                     'tipo' => $importado ? 'verificar' : 'importar',
