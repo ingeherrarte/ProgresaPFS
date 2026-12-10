@@ -428,19 +428,19 @@ class InicioView {
                             </div>
                             <div class="stat-card">
                                 <div class="top">
-                                    <div class="etiqueta">Depósitos de la semana</div>
-                                    <div class="badge indigo">🏦</div>
-                                </div>
-                                <div class="valor">Q <?= number_format($stats['depositosSemana']['total'], 2) ?></div>
-                                <div class="detalle"><?= (int)$stats['depositosSemana']['cantidad'] ?> boleta(s), de lunes a hoy</div>
-                            </div>
-                            <div class="stat-card">
-                                <div class="top">
                                     <div class="etiqueta">Transferencias estudiantes hoy</div>
                                     <div class="badge green">🔗</div>
                                 </div>
                                 <div class="valor">Q <?= number_format($stats['ingresosDepositoHoy']['total'], 2) ?></div>
                                 <div class="detalle"><?= (int)$stats['ingresosDepositoHoy']['cantidad'] ?> recibo(s) pagados por banco</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="top">
+                                    <div class="etiqueta">Depósitos de la semana</div>
+                                    <div class="badge indigo">🏦</div>
+                                </div>
+                                <div class="valor">Q <?= number_format($stats['depositosSemana']['total'], 2) ?></div>
+                                <div class="detalle"><?= (int)$stats['depositosSemana']['cantidad'] ?> boleta(s), de lunes a hoy</div>
                             </div>
                             <div class="stat-card">
                                 <div class="top">
@@ -544,14 +544,14 @@ class InicioView {
                             <div class="detalle"><?= (int)$stats['depositosHoy']['cantidad'] ?> boleta(s) depositadas al banco</div>
                         </div>
                         <div class="tarjeta">
-                            <div class="etiqueta">Depósitos de la semana</div>
-                            <div class="valor">Q <?= number_format($stats['depositosSemana']['total'], 2) ?></div>
-                            <div class="detalle"><?= (int)$stats['depositosSemana']['cantidad'] ?> boleta(s), de lunes a hoy</div>
-                        </div>
-                        <div class="tarjeta">
                             <div class="etiqueta">Transferencias estudiantes hoy</div>
                             <div class="valor">Q <?= number_format($stats['ingresosDepositoHoy']['total'], 2) ?></div>
                             <div class="detalle"><?= (int)$stats['ingresosDepositoHoy']['cantidad'] ?> recibo(s) pagados por banco</div>
+                        </div>
+                        <div class="tarjeta">
+                            <div class="etiqueta">Depósitos de la semana</div>
+                            <div class="valor">Q <?= number_format($stats['depositosSemana']['total'], 2) ?></div>
+                            <div class="detalle"><?= (int)$stats['depositosSemana']['cantidad'] ?> boleta(s), de lunes a hoy</div>
                         </div>
                         <div class="tarjeta">
                             <div class="etiqueta">Transferencias estudiantes semana</div>
