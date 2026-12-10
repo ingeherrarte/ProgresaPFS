@@ -297,7 +297,7 @@ class ConsultaPagosView {
     // data-* por fila, igual patrón que GruposView::bloqueCandidatos —
     // sin esto habría que recargar la página por cada combinación de
     // filtros, y son solo un par de cientos de filas, no hace falta.
-    public static function mostrarReportes(array $filas, array $cursos, string $patronGraduacion, string $patronLibro, string $estadoInicial = ''): void {
+    public static function mostrarReportes(array $filas, array $cursos, string $patronGraduacion, string $patronLibro, string $estadoInicial = '', string $gradInicial = ''): void {
         ?>
         <!DOCTYPE html>
         <html lang="es">
@@ -368,13 +368,13 @@ class ConsultaPagosView {
                         <label>Graduación</label>
                         <div style="display:flex;gap:10px;">
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fGrad" class="fGrad" value="" checked style="width:auto;"> Todos
+                                <input type="radio" name="fGrad" class="fGrad" value=""<?= $gradInicial === '' ? ' checked' : '' ?> style="width:auto;"> Todos
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fGrad" class="fGrad" value="si" style="width:auto;"> Pagó
+                                <input type="radio" name="fGrad" class="fGrad" value="si"<?= $gradInicial === 'si' ? ' checked' : '' ?> style="width:auto;"> Pagó
                             </label>
                             <label style="display:flex;align-items:center;gap:5px;font-weight:normal;font-size:13px;color:var(--texto);white-space:nowrap;">
-                                <input type="radio" name="fGrad" class="fGrad" value="no" style="width:auto;"> No ha pagado
+                                <input type="radio" name="fGrad" class="fGrad" value="no"<?= $gradInicial === 'no' ? ' checked' : '' ?> style="width:auto;"> No ha pagado
                             </label>
                         </div>
                     </div>

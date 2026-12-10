@@ -534,11 +534,11 @@ class InicioView {
                         <div class="valor"><?= (int)$stats['pagosDebe2_3Meses'] ?></div>
                         <div class="detalle">de los miembros activos · ver lista →</div>
                     </a>
-                    <div class="tarjeta">
+                    <a class="tarjeta tarjeta-link" href="consulta_pagos.php?action=reportes&amp;grad=si" title="Ver la lista de estudiantes">
                         <div class="etiqueta">Pagaron graduación</div>
                         <div class="valor"><?= (int)$stats['pagosGraduacion'] ?></div>
-                        <div class="detalle">aproximado, ver Reportes →</div>
-                    </div>
+                        <div class="detalle">aproximado · ver lista →</div>
+                    </a>
                     <?php if (isset($stats['depositosHoy'])): ?>
                         <div class="tarjeta">
                             <div class="etiqueta">Depósitos hoy</div>
