@@ -209,7 +209,7 @@ class ConciliacionView {
             <title>Conciliación de Transferencias — CETECPRO</title>
             <?php Tema::scriptInicial(); ?>
             <?php self::estilos(); ?>
-            <link rel="stylesheet" href="assets/vendor/datatables/dataTables-2.1.8.min.css">
+            <link rel="stylesheet" href="assets/lib/datatables/dataTables-2.1.8.min.css">
             <?php self::estilosDataTables(); ?>
         </head>
         <body>
@@ -604,8 +604,8 @@ class ConciliacionView {
                     return true;
                 }
             </script>
-            <script src="assets/vendor/datatables/jquery-3.7.1.min.js"></script>
-            <script src="assets/vendor/datatables/dataTables-2.1.8.min.js"></script>
+            <script src="assets/lib/datatables/jquery-3.7.1.min.js"></script>
+            <script src="assets/lib/datatables/dataTables-2.1.8.min.js"></script>
             <script>
                 // "Recibos pendientes de verificar" como DataTable: búsqueda,
                 // orden, paginación y filtros por Cuenta destino y Línea del
