@@ -276,7 +276,7 @@ class ConciliacionModel {
                 if (self::fechaDepositoInvalida($r['fechadep'], $r['fecha_recibo'])) {
                     $erroresFecha[] = "El recibo #$num se emitió el $fRecibo pero su fecha de depósito es "
                         . date('d/m/Y', strtotime($r['fechadep'])) . " (posterior al recibo). "
-                        . "Corrige la fecha de depósito en Administración → Editar recibo antes de conciliarlo.";
+                        . "Corrige la fecha de depósito en Herramientas → Editar recibo antes de conciliarlo.";
                 } elseif ($linea['fecha'] > self::fechaMaximaLinea($r['fecha_recibo'])) {
                     $erroresFecha[] = "La línea del banco es del " . date('d/m/Y', strtotime($linea['fecha']))
                         . ", posterior al recibo #$num emitido el $fRecibo: un recibo no puede pagarse con un depósito "
