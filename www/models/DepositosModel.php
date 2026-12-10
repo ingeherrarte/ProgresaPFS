@@ -20,6 +20,18 @@ class DepositosModel {
         return self::$cuentas[$cuenta] ?? null;
     }
 
+    // Para las tarjetas de Inicio (solo administrador): depósitos que
+    // hicimos al banco (efectivo + cheques), por fecha del depósito
+    // (`fechadep`), no por la fecha que cubren (`correspondiente`).
+    public static function totalesPorFechaDeposito(PDO $db, string $desde, string $hasta): array {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) AS cantidad, COALESCE(SUM(efectivo + chpropio + chotrobanco), 0) AS total
+             FROM depositos WHERE fechadep BETWEEN ? AND ?"
+        );
+        $stmt->execute([$desde, $hasta]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
     // Devuelve true, 'duplicado' (nodeposito ya existe) o false (error de BD).
     public static function crear(PDO $db, array $datos): bool|string {
         $sql = "INSERT INTO depositos
