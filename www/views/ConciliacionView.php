@@ -128,6 +128,63 @@ class ConciliacionView {
         return $letra;
     }
 
+    // Filtro "Línea del banco a usar" de Recibos pendientes. Un recibo puede
+    // tener dos códigos (ej. 'una coincide'): por eso el filtro busca por
+    // palabra y no por valor exacto.
+    private const ESTADOS_LINEA = [
+        'una' => '✓ Una línea — lista para verificar',
+        'varias' => '⚠ Varias candidatas — elegir una',
+        'coincide' => '✔ Coincide con la boleta',
+        'sin_linea' => '✗ No hay línea en el banco con ese monto',
+        'falta_importar' => '✗ Falta importar',
+        'fecha_invalida' => '✗ Fecha de depósito posterior al recibo',
+    ];
+
+    private static function estadoLinea(array $r): string {
+        if (!empty($r['fecha_invalida'])) {
+            return 'fecha_invalida';
+        }
+        $candidatos = $r['candidatos'];
+        if (empty($candidatos)) {
+            return !empty($r['importado']) ? 'sin_linea' : 'falta_importar';
+        }
+        $codigos = [count($candidatos) === 1 ? 'una' : 'varias'];
+        $boleta = ltrim((string)$r['nodeposito'], '0');
+        foreach ($candidatos as $c) {
+            if ($boleta !== '' && ltrim((string)$c['referencia'], '0') === $boleta) {
+                $codigos[] = 'coincide';
+                break;
+            }
+        }
+        return implode(' ', $codigos);
+    }
+
+    // Ajustes de DataTables a los colores del tema (claro/oscuro): la hoja
+    // de la librería trae los suyos y en modo oscuro no se leen.
+    private static function estilosDataTables(): void {
+        ?>
+        <style>
+            div.dt-container { font-size: 13px; color: inherit; }
+            div.dt-container .dt-search input,
+            div.dt-container .dt-length select { background: var(--input-bg, transparent); color: inherit; border: 1px solid var(--tabla-borde); border-radius: 4px; padding: 4px 6px; width: auto; margin: 0 4px; }
+            div.dt-container .dt-paging .dt-paging-button { color: inherit !important; border-radius: 4px; }
+            div.dt-container .dt-paging .dt-paging-button.current,
+            div.dt-container .dt-paging .dt-paging-button.current:hover { background: var(--tabla-header-bg) !important; color: var(--tabla-header-texto) !important; border: 1px solid var(--tabla-borde) !important; }
+            div.dt-container .dt-paging .dt-paging-button:hover { background: var(--tabla-borde) !important; color: inherit !important; border-color: var(--tabla-borde) !important; }
+            div.dt-container .dt-info, div.dt-container .dt-length, div.dt-container .dt-search { color: inherit; }
+            table.dataTable { border-collapse: collapse !important; }
+            table.dataTable > thead > tr > th, table.dataTable > tbody > tr > td { border: 1px solid var(--tabla-borde); padding: 8px 10px; }
+            table.dataTable > tbody > tr { background: transparent; }
+            table.dataTable > tbody > tr.fila-ok > td { background: var(--fila-ok-bg); }
+            table.dataTable > tbody > tr.fila-falta > td { background: var(--fila-falta-bg); }
+            table.dataTable td.num, table.dataTable th.dt-type-numeric, table.dataTable td.dt-type-numeric { text-align: right; }
+            table.dataTable th.dt-type-date, table.dataTable td.dt-type-date { text-align: left; }
+            .filtros-pendientes select { min-width: 180px; }
+            #tablaPendientes td.num, #tablaPendientes td:nth-child(2), #tablaPendientes td:nth-child(3) { white-space: nowrap; }
+        </style>
+        <?php
+    }
+
     private static function barra(): void {
         ?>
         <div class="barra">
@@ -152,6 +209,8 @@ class ConciliacionView {
             <title>Conciliación de Transferencias — CETECPRO</title>
             <?php Tema::scriptInicial(); ?>
             <?php self::estilos(); ?>
+            <link rel="stylesheet" href="assets/vendor/datatables/dataTables-2.1.8.min.css">
+            <?php self::estilosDataTables(); ?>
         </head>
         <body>
             <?php self::barra(); ?>
@@ -268,8 +327,46 @@ class ConciliacionView {
                 <?php if (empty($pendientes)): ?>
                     <p class="sin-datos">No hay recibos pagados por depósito/transferencia pendientes de verificar.</p>
                 <?php else: ?>
+                    <?php
+                    // Conteos para los filtros (sobre todo el período, no solo la página visible).
+                    $conteoCuenta = [];
+                    $conteoLinea = [];
+                    foreach ($pendientes as &$p) {
+                        $p['filtro_cuenta'] = $p['cuenta_destino'] ? (DepositosModel::bancoDeCuenta($p['cuenta_destino']) ?? $p['cuenta_destino']) : 'sin_dato';
+                        $p['filtro_linea'] = self::estadoLinea($p);
+                        $conteoCuenta[$p['filtro_cuenta']] = ($conteoCuenta[$p['filtro_cuenta']] ?? 0) + 1;
+                        foreach (explode(' ', $p['filtro_linea']) as $codigo) {
+                            $conteoLinea[$codigo] = ($conteoLinea[$codigo] ?? 0) + 1;
+                        }
+                    }
+                    unset($p);
+                    ?>
+                    <div class="fila filtros-pendientes" style="align-items:flex-end;margin-bottom:8px;">
+                        <div class="campo" style="max-width:220px;">
+                            <label for="filtroCuenta">Cuenta destino</label>
+                            <select id="filtroCuenta" style="margin-bottom:0;">
+                                <option value="">Todas (<?= count($pendientes) ?>)</option>
+                                <?php foreach (DepositosModel::cuentas() as $banco): ?>
+                                    <option value="<?= htmlspecialchars($banco) ?>"><?= htmlspecialchars($banco) ?> (<?= $conteoCuenta[$banco] ?? 0 ?>)</option>
+                                <?php endforeach; ?>
+                                <option value="sin_dato">(sin dato) (<?= $conteoCuenta['sin_dato'] ?? 0 ?>)</option>
+                            </select>
+                        </div>
+                        <div class="campo" style="max-width:320px;">
+                            <label for="filtroLinea">Línea del banco a usar</label>
+                            <select id="filtroLinea" style="margin-bottom:0;">
+                                <option value="">Todas (<?= count($pendientes) ?>)</option>
+                                <?php foreach (self::ESTADOS_LINEA as $codigo => $texto): ?>
+                                    <option value="<?= $codigo ?>"><?= $texto ?> (<?= $conteoLinea[$codigo] ?? 0 ?>)</option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="campo" style="flex:0 0 auto;">
+                            <button type="button" class="chico" id="limpiarFiltrosPendientes">Limpiar filtros</button>
+                        </div>
+                    </div>
                     <div class="tabla-scroll">
-                    <table>
+                    <table id="tablaPendientes" class="display">
                         <thead>
                             <tr>
                                 <th>Recibo</th>
@@ -279,6 +376,8 @@ class ConciliacionView {
                                 <th>Cuenta destino</th>
                                 <th>Línea del banco a usar</th>
                                 <th>Acción</th>
+                                <th>filtro_cuenta</th>
+                                <th>filtro_linea</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -286,13 +385,13 @@ class ConciliacionView {
                                 <?php $candidatos = $r['candidatos']; ?>
                                 <?php $fechaInvalida = !empty($r['fecha_invalida']); ?>
                                 <tr class="<?= !empty($candidatos) ? 'fila-ok' : 'fila-falta' ?>">
-                                    <td>
+                                    <td data-order="<?= (int)$r['numero'] ?>">
                                         <a href="recibospfs.php?action=ver&amp;numero=<?= (int)$r['numero'] ?>" target="_blank" rel="noopener" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$r['numero'] ?></a>
                                         <div class="numeros">carné <?= htmlspecialchars($r['carne']) ?></div>
                                     </td>
-                                    <td><?= date('d/m/Y', strtotime($r['fecha_recibo'])) ?></td>
-                                    <td<?= $fechaInvalida ? ' style="color:#c0392b;font-weight:bold;"' : '' ?>><?= date('d/m/Y', strtotime($r['fecha'])) ?></td>
-                                    <td class="num">Q <?= number_format($r['monto'], 2) ?></td>
+                                    <td data-order="<?= htmlspecialchars($r['fecha_recibo']) ?>"><?= date('d/m/Y', strtotime($r['fecha_recibo'])) ?></td>
+                                    <td data-order="<?= htmlspecialchars($r['fecha']) ?>"<?= $fechaInvalida ? ' style="color:#c0392b;font-weight:bold;"' : '' ?>><?= date('d/m/Y', strtotime($r['fecha'])) ?></td>
+                                    <td class="num" data-order="<?= (float)$r['monto'] ?>">Q <?= number_format($r['monto'], 2) ?></td>
                                     <td>
                                         <?php if ($r['cuenta_destino']): ?>
                                             <?= htmlspecialchars(DepositosModel::bancoDeCuenta($r['cuenta_destino']) ?? $r['cuenta_destino']) ?>
@@ -377,6 +476,8 @@ class ConciliacionView {
                                             —
                                         <?php endif; ?>
                                     </td>
+                                    <td><?= htmlspecialchars($r['filtro_cuenta']) ?></td>
+                                    <td><?= htmlspecialchars($r['filtro_linea']) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -502,6 +603,65 @@ class ConciliacionView {
                     sessionStorage.setItem('conciliacion_scroll', window.scrollY);
                     return true;
                 }
+            </script>
+            <script src="assets/vendor/datatables/jquery-3.7.1.min.js"></script>
+            <script src="assets/vendor/datatables/dataTables-2.1.8.min.js"></script>
+            <script>
+                // "Recibos pendientes de verificar" como DataTable: búsqueda,
+                // orden, paginación y filtros por Cuenta destino y Línea del
+                // banco. Las columnas 7 y 8 están ocultas: guardan el código
+                // de cada filtro (el texto visible es largo y variable).
+                // stateSave en sessionStorage: después de "Verificar" la página
+                // se recarga y vuelve a la misma página/filtros/orden.
+                (function () {
+                    const el = document.getElementById('tablaPendientes');
+                    if (!el) return;
+                    const COL_CUENTA = 7, COL_LINEA = 8;
+                    const escapar = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const tabla = new DataTable(el, {
+                        order: [[2, 'desc'], [0, 'asc']],
+                        pageLength: 25,
+                        lengthMenu: [10, 25, 50, 100, { label: 'Todos', value: -1 }],
+                        stateSave: true,
+                        stateDuration: -1,
+                        autoWidth: false,
+                        columnDefs: [
+                            { targets: [COL_CUENTA, COL_LINEA], visible: false },
+                            { targets: [5, 6], orderable: false },
+                        ],
+                        language: {
+                            search: 'Buscar:',
+                            lengthMenu: 'Mostrar _MENU_ recibos',
+                            info: 'Mostrando _START_ a _END_ de _TOTAL_ recibos',
+                            infoEmpty: 'Sin recibos que mostrar',
+                            infoFiltered: '(filtrados de _MAX_)',
+                            zeroRecords: 'Ningún recibo coincide con los filtros',
+                            emptyTable: 'No hay recibos pendientes',
+                            paginate: { first: '«', previous: '‹', next: '›', last: '»' },
+                        },
+                    });
+                    const selCuenta = document.getElementById('filtroCuenta');
+                    const selLinea = document.getElementById('filtroLinea');
+                    // Valor guardado de cada filtro (stateSave) → regex '^X$' o '\bX\b'.
+                    const desdeRegex = (v) => v.replace(/^\^|\$$|\\b/g, '').replace(/\\(.)/g, '$1');
+                    selCuenta.value = desdeRegex(tabla.column(COL_CUENTA).search() || '');
+                    selLinea.value = desdeRegex(tabla.column(COL_LINEA).search() || '');
+                    if (selCuenta.selectedIndex < 0) selCuenta.value = '';
+                    if (selLinea.selectedIndex < 0) selLinea.value = '';
+                    selCuenta.addEventListener('change', () => {
+                        const v = selCuenta.value;
+                        tabla.column(COL_CUENTA).search(v ? '^' + escapar(v) + '$' : '', { regex: true, smart: false }).draw();
+                    });
+                    selLinea.addEventListener('change', () => {
+                        const v = selLinea.value;
+                        tabla.column(COL_LINEA).search(v ? '\\b' + escapar(v) + '\\b' : '', { regex: true, smart: false }).draw();
+                    });
+                    document.getElementById('limpiarFiltrosPendientes').addEventListener('click', () => {
+                        selCuenta.value = '';
+                        selLinea.value = '';
+                        tabla.search('').columns().search('').draw();
+                    });
+                })();
                 (function restaurarScroll() {
                     const y = sessionStorage.getItem('conciliacion_scroll');
                     if (y !== null) {
