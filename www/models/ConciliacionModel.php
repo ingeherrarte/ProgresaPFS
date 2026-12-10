@@ -18,6 +18,11 @@ class ConciliacionModel {
     // (sería otra transferencia distinta, una coincidencia de monto). Una
     // ventana simétrica (±N días) ofrecía candidatas imposibles hacia atrás
     // y añadía ambigüedad que no existe de verdad.
+    //
+    // En días HÁBILES (lunes a viernes), no calendario (2026-12-10): una
+    // transferencia del viernes se acredita el lunes o martes, y con 2 días
+    // calendario quedaba fuera (#42022 vie 10/07 → banco lun 13/07). No
+    // contempla feriados: si uno cae en medio, se vincula a mano.
     private const TOLERANCIA_DIAS_ACH = 2;
 
     // Fecha desde la que se concilian transferencias (decisión del usuario,
@@ -56,8 +61,36 @@ class ConciliacionModel {
 
     // Fecha más tardía que puede tener la línea del banco de un recibo
     // emitido en $fechaRecibo (Y-m-d).
-    private static function fechaMaximaLinea(string $fechaRecibo): string {
-        return date('Y-m-d', strtotime($fechaRecibo . ' +' . self::TOLERANCIA_DIAS_ACH . ' days'));
+    // También la usa el panel: si el estado de cuenta de la cuenta ya
+    // llega hasta esta fecha, la línea ya debería estar importada.
+    public static function fechaMaximaLinea(string $fechaRecibo): string {
+        $t = strtotime($fechaRecibo);
+        for ($habiles = 0; $habiles < self::TOLERANCIA_DIAS_ACH; ) {
+            $t = strtotime('+1 day', $t);
+            if ((int)date('N', $t) <= 5) {
+                $habiles++;
+            }
+        }
+        return date('Y-m-d', $t);
+    }
+
+    // Última fecha importada del estado de cuenta, por cuenta.
+    public static function ultimasFechasImportadas(PDO $db): array {
+        $ultimas = [];
+        foreach ($db->query("SELECT cuenta, MAX(fecha) AS ultima FROM estados_cuenta GROUP BY cuenta") as $r) {
+            $ultimas[$r['cuenta']] = $r['ultima'];
+        }
+        return $ultimas;
+    }
+
+    // ¿El estado de cuenta ya cubre toda la ventana en que pudo acreditarse
+    // un depósito de $fecha? Sin cuenta conocida se toma la cuenta menos
+    // actualizada (podría ser cualquiera). Distingue "Falta importar" (el
+    // banco todavía no llega a esa fecha) de "No hay línea en el banco"
+    // (ya está importado y no hay crédito libre con ese monto).
+    public static function estadoCuentaCubre(array $ultimas, string $fecha, ?string $cuenta): bool {
+        $ultima = $cuenta !== null ? ($ultimas[$cuenta] ?? null) : ($ultimas ? min($ultimas) : null);
+        return $ultima !== null && $ultima >= self::fechaMaximaLinea($fecha);
     }
 
     // Recibos pendientes de verificar, UNO POR FILA (no agrupados por
@@ -90,11 +123,11 @@ class ConciliacionModel {
     // cuenta es candidata, y cada fila ya trae su propio banco para que se
     // distinga en el selector.
     private static function listarCandidatos(PDO $db, string $fecha, $monto, ?string $cuenta): array {
-        // Solo fecha >= $fecha (nunca antes) hasta +TOLERANCIA_DIAS_ACH.
+        // Solo fecha >= $fecha (nunca antes) hasta +TOLERANCIA_DIAS_ACH hábiles.
         // tipo = 'credito': un recibo nunca se explica con una línea de
         // débito (ver estados_cuenta_tipo_saldo.sql).
-        $condiciones = ["conciliado = 0", "tipo = 'credito'", "monto = ?", "fecha BETWEEN ? AND DATE_ADD(?, INTERVAL ? DAY)"];
-        $params = [$monto, $fecha, $fecha, self::TOLERANCIA_DIAS_ACH];
+        $condiciones = ["conciliado = 0", "tipo = 'credito'", "monto = ?", "fecha BETWEEN ? AND ?"];
+        $params = [$monto, $fecha, self::fechaMaximaLinea($fecha)];
         if ($cuenta !== null) {
             $condiciones[] = "cuenta = ?";
             $params[] = $cuenta;
@@ -116,7 +149,9 @@ class ConciliacionModel {
     // principal de Conciliación.
     public static function pendientesConCandidatos(PDO $db, string $desde, string $hasta): array {
         $pendientes = self::pendientesIndividuales($db, $desde, $hasta);
+        $ultimas = self::ultimasFechasImportadas($db);
         foreach ($pendientes as &$r) {
+            $r['importado'] = self::estadoCuentaCubre($ultimas, $r['fecha'], $r['cuenta_destino'] ?: null);
             // Fecha de boleta posterior al recibo: es un error de digitación,
             // cualquier línea que "cuadre" por monto sería otra transferencia.
             // No se ofrecen candidatas; la vista pide corregir el recibo.

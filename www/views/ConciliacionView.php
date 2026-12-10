@@ -305,7 +305,11 @@ class ConciliacionView {
                                             <span class="pill falta" title="Un recibo no puede pagarse con un depósito posterior a su emisión">✗ Fecha de depósito posterior al recibo</span>
                                             <div class="numeros">Corrige la fecha de depósito del recibo para poder conciliarlo.</div>
                                         <?php elseif (empty($candidatos)): ?>
-                                            <span class="pill falta">✗ Falta importar</span>
+                                            <?php if (!empty($r['importado'])): ?>
+                                                <span class="pill falta" title="El estado de cuenta ya cubre esta fecha, pero no hay un crédito libre con este monto: puede ser una transferencia que cubre varios recibos, un monto o banco mal digitado, o una línea ya usada por otro recibo. Búscalo con la vinculación manual.">✗ No hay línea en el banco con ese monto</span>
+                                            <?php else: ?>
+                                                <span class="pill falta" title="El estado de cuenta del banco todavía no llega a esta fecha">✗ Falta importar</span>
+                                            <?php endif; ?>
                                         <?php elseif (count($candidatos) === 1): ?>
                                             <?php $c = $candidatos[0]; ?>
                                             <span class="pill ok">✓</span>
