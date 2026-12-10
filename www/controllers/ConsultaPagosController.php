@@ -118,7 +118,14 @@ class ConsultaPagosController {
             $estadoInicial = '';
         }
 
-        ConsultaPagosView::mostrarReportes($filas, $cursos, $patronGraduacion, $patronLibro, $estadoInicial);
+        // ?grad=si|no preselecciona el filtro de Graduación (cuadro "Pagaron
+        // graduación" de Inicio). Misma lista blanca.
+        $gradInicial = $_GET['grad'] ?? '';
+        if (!in_array($gradInicial, ['si', 'no'], true)) {
+            $gradInicial = '';
+        }
+
+        ConsultaPagosView::mostrarReportes($filas, $cursos, $patronGraduacion, $patronLibro, $estadoInicial, $gradInicial);
     }
 }
 ?>
