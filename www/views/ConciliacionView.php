@@ -165,7 +165,7 @@ class ConciliacionView {
         ?>
         <style>
             div.dt-container { font-size: 13px; color: inherit; }
-            #lugarMostrarPendientes select { width: 100%; }
+            #lugarMostrarPendientes select, #lugarBuscarPendientes input { width: 100%; box-sizing: border-box; }
             div.dt-container .dt-search input,
             div.dt-container .dt-length select { background: var(--input-bg, transparent); color: inherit; border: 1px solid var(--tabla-borde); border-radius: 4px; padding: 4px 6px; width: auto; margin: 0 4px; }
             div.dt-container .dt-paging .dt-paging-button { color: inherit !important; border-radius: 4px; }
@@ -365,6 +365,10 @@ class ConciliacionView {
                                     <option value="<?= $codigo ?>"><?= $texto ?> (<?= $conteoLinea[$codigo] ?? 0 ?>)</option>
                                 <?php endforeach; ?>
                             </select>
+                        </div>
+                        <?php // Aquí se mueve el cuadro "Buscar" de la DataTable (ver script). ?>
+                        <div class="campo" id="lugarBuscarPendientes" style="max-width:260px;" hidden>
+                            <label for="buscarPendientes">Buscar</label>
                         </div>
                         <div class="campo" style="flex:0 0 auto;">
                             <button type="button" class="chico" id="limpiarFiltrosPendientes">Limpiar filtros</button>
@@ -660,6 +664,21 @@ class ConciliacionView {
                         lugarMostrar.appendChild(selMostrar);
                         lugarMostrar.hidden = false;
                         mostrar.style.display = 'none';
+                    }
+                    // "Buscar" en el mismo renglón que los filtros Cuenta destino
+                    // y Línea del banco: igual que arriba, se mueve SOLO el
+                    // <input> de DataTables (conserva su evento) y se oculta el
+                    // control original.
+                    const lugarBuscar = document.getElementById('lugarBuscarPendientes');
+                    const buscar = el.closest('.dt-container')?.querySelector('.dt-search');
+                    const inpBuscar = buscar?.querySelector('input');
+                    if (lugarBuscar && inpBuscar) {
+                        inpBuscar.id = 'buscarPendientes';
+                        inpBuscar.placeholder = 'Recibo, carné, referencia…';
+                        inpBuscar.style.marginBottom = '0';
+                        lugarBuscar.appendChild(inpBuscar);
+                        lugarBuscar.hidden = false;
+                        buscar.style.display = 'none';
                     }
                     const selCuenta = document.getElementById('filtroCuenta');
                     const selLinea = document.getElementById('filtroLinea');
