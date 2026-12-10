@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . "/../config/Conexion.php";
 require_once __DIR__ . "/DepositosModel.php";
+require_once __DIR__ . "/ConciliacionModel.php";
 
 // Panel del Administrador: alertas de depósitos/conciliación, ingreso
 // mensual por curso, inscritos del año siguiente y deserción por cohorte.
@@ -19,11 +20,10 @@ class PanelAdminModel {
     // Días sin importar estado de cuenta de un banco antes de alertar.
     public const DIAS_ALERTA_IMPORTACION = 7;
 
-    // La conciliación de transferencias se usa de forma constante desde
-    // octubre 2026 (antes de eso ningún recibo quedó "verificado"). Las
-    // transferencias pendientes anteriores son rezago histórico: se
-    // resumen por mes en vez de listarse una por una como alerta.
-    public const INICIO_CONCILIACION = '2026-10-01';
+    // Las transferencias pendientes anteriores al inicio de la conciliación
+    // (junio 2026, ver ConciliacionModel) no se van a verificar: son rezago
+    // histórico y se resumen por mes en vez de listarse como alerta.
+    public const INICIO_CONCILIACION = ConciliacionModel::INICIO_CONCILIACION;
 
     // ── Regla "inscrito del año A" ─────────────────────────────────────
     // No hay campo de año en el estudiante ni en el recibo. Se considera

@@ -165,6 +165,10 @@ class ConciliacionController {
             $desde ?? ($_GET['desde'] ?? null),
             $hasta ?? ($_GET['hasta'] ?? null)
         );
+        // Antes de INICIO_CONCILIACION no se verifica (ver el modelo): el
+        // filtro muestra la fecha real desde la que se está listando.
+        $desde = max($desde, ConciliacionModel::INICIO_CONCILIACION);
+        $hasta = max($hasta, $desde);
         // El formulario de subida tiene su propio rango sugerido (ver
         // fechaDesdeSubida) — se recalcula aparte en vez de reusar $desde,
         // salvo que venga de un intento de subida real, donde $_POST todavía
