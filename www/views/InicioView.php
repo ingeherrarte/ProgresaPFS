@@ -417,6 +417,40 @@ class InicioView {
                             <div class="valor"><?= (int)$stats['estudiantesNuevosMes'] ?></div>
                             <div class="detalle">estudiantes registrados</div>
                         </div>
+                        <?php if (isset($stats['depositosHoy'])): ?>
+                            <div class="stat-card">
+                                <div class="top">
+                                    <div class="etiqueta">Depósitos hoy</div>
+                                    <div class="badge sky">🏦</div>
+                                </div>
+                                <div class="valor">Q <?= number_format($stats['depositosHoy']['total'], 2) ?></div>
+                                <div class="detalle"><?= (int)$stats['depositosHoy']['cantidad'] ?> boleta(s) depositadas al banco</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="top">
+                                    <div class="etiqueta">Depósitos de la semana</div>
+                                    <div class="badge indigo">🏦</div>
+                                </div>
+                                <div class="valor">Q <?= number_format($stats['depositosSemana']['total'], 2) ?></div>
+                                <div class="detalle"><?= (int)$stats['depositosSemana']['cantidad'] ?> boleta(s), de lunes a hoy</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="top">
+                                    <div class="etiqueta">Ingresos por depósito/transf. hoy</div>
+                                    <div class="badge green">🔗</div>
+                                </div>
+                                <div class="valor">Q <?= number_format($stats['ingresosDepositoHoy']['total'], 2) ?></div>
+                                <div class="detalle"><?= (int)$stats['ingresosDepositoHoy']['cantidad'] ?> recibo(s) pagados por banco</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="top">
+                                    <div class="etiqueta">Ingresos por depósito/transf. semana</div>
+                                    <div class="badge amber">🔗</div>
+                                </div>
+                                <div class="valor">Q <?= number_format($stats['ingresosDepositoSemana']['total'], 2) ?></div>
+                                <div class="detalle"><?= (int)$stats['ingresosDepositoSemana']['cantidad'] ?> recibo(s), de lunes a hoy</div>
+                            </div>
+                        <?php endif; ?>
                     </div>
 
                     <div class="seccion-titulo">Accesos rápidos</div>
@@ -503,6 +537,28 @@ class InicioView {
                         <div class="valor"><?= (int)$stats['pagosGraduacion'] ?></div>
                         <div class="detalle">aproximado, ver Reportes →</div>
                     </div>
+                    <?php if (isset($stats['depositosHoy'])): ?>
+                        <div class="tarjeta">
+                            <div class="etiqueta">Depósitos hoy</div>
+                            <div class="valor">Q <?= number_format($stats['depositosHoy']['total'], 2) ?></div>
+                            <div class="detalle"><?= (int)$stats['depositosHoy']['cantidad'] ?> boleta(s) depositadas al banco</div>
+                        </div>
+                        <div class="tarjeta">
+                            <div class="etiqueta">Depósitos de la semana</div>
+                            <div class="valor">Q <?= number_format($stats['depositosSemana']['total'], 2) ?></div>
+                            <div class="detalle"><?= (int)$stats['depositosSemana']['cantidad'] ?> boleta(s), de lunes a hoy</div>
+                        </div>
+                        <div class="tarjeta">
+                            <div class="etiqueta">Ingresos por depósito/transf. hoy</div>
+                            <div class="valor">Q <?= number_format($stats['ingresosDepositoHoy']['total'], 2) ?></div>
+                            <div class="detalle"><?= (int)$stats['ingresosDepositoHoy']['cantidad'] ?> recibo(s) pagados por banco</div>
+                        </div>
+                        <div class="tarjeta">
+                            <div class="etiqueta">Ingresos por depósito/transf. semana</div>
+                            <div class="valor">Q <?= number_format($stats['ingresosDepositoSemana']['total'], 2) ?></div>
+                            <div class="detalle"><?= (int)$stats['ingresosDepositoSemana']['cantidad'] ?> recibo(s), de lunes a hoy</div>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <?php self::gridAccesos(); ?>

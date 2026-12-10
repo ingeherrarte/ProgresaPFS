@@ -193,6 +193,19 @@ class RecibosPfsModel {
         return $stmt->fetch(PDO::FETCH_ASSOC);
     }
 
+    // Ingresos que entraron por depósito/transferencia del estudiante
+    // (columna `deposito` de recibospfs), por fecha de registro del recibo.
+    public static function ingresosPorDeposito(PDO $db, string $desde, string $hasta): array {
+        $stmt = $db->prepare(
+            "SELECT COUNT(*) AS cantidad, COALESCE(SUM(deposito), 0) AS total
+             FROM recibospfs
+             WHERE horaregistro >= ? AND horaregistro < DATE_ADD(?, INTERVAL 1 DAY)
+               AND anulado = 0 AND deposito > 0"
+        );
+        $stmt->execute([$desde, $hasta]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+
     public static function estadisticasMes(PDO $db): array {
         $stmt = $db->query(
             "SELECT COUNT(*) AS cantidad, COALESCE(SUM(efectivo + deposito + cheque), 0) AS total
