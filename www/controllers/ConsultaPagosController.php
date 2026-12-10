@@ -110,7 +110,15 @@ class ConsultaPagosController {
 
         $filas = ConsultaPagosModel::reporteUnificado($db, $patronGraduacion, $patronLibro);
 
-        ConsultaPagosView::mostrarReportes($filas, $cursos, $patronGraduacion, $patronLibro);
+        // ?estado=... preselecciona el filtro de Estado (se usa desde los
+        // cuadros "Deben 1 mes" / "Deben 2-3 meses" de Inicio). Lista blanca:
+        // cualquier otro valor se ignora y queda en "Todos".
+        $estadoInicial = $_GET['estado'] ?? '';
+        if (!in_array($estadoInicial, ['al_dia', 'debe_1_mes', 'debe_2_3_meses', 'mora_mayor', 'sin_pagos'], true)) {
+            $estadoInicial = '';
+        }
+
+        ConsultaPagosView::mostrarReportes($filas, $cursos, $patronGraduacion, $patronLibro, $estadoInicial);
     }
 }
 ?>
