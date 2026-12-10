@@ -254,7 +254,7 @@ class ConciliacionView {
                     <div class="fila" style="align-items:flex-end;">
                         <div class="campo" style="max-width:200px;">
                             <label for="desde">Revisar desde</label>
-                            <input type="date" id="desde" name="desde" value="<?= htmlspecialchars($desde) ?>" style="margin-bottom:0;">
+                            <input type="date" id="desde" name="desde" value="<?= htmlspecialchars($desde) ?>" min="<?= ConciliacionModel::INICIO_CONCILIACION ?>" style="margin-bottom:0;">
                         </div>
                         <div class="campo" style="max-width:200px;">
                             <label for="hasta">hasta</label>

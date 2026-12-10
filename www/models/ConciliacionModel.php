@@ -20,6 +20,12 @@ class ConciliacionModel {
     // y añadía ambigüedad que no existe de verdad.
     private const TOLERANCIA_DIAS_ACH = 2;
 
+    // Fecha desde la que se concilian transferencias (decisión del usuario,
+    // 2026-12-10): de junio 2026 en adelante se revisa y cuadra todo; lo
+    // anterior NO se va a verificar, así que no aparece en "Recibos
+    // pendientes" ni en las alertas del panel aunque siga 'pendiente'.
+    public const INICIO_CONCILIACION = '2026-06-01';
+
     // Máximo de líneas candidatas que se muestran/ofrecen por recibo. Antes
     // esto alimentaba un botón de "Verificar" en bloque sobre un GRUPO de
     // recibos con fecha+monto+cuenta idénticos, eligiendo en silencio cuál
@@ -73,7 +79,7 @@ class ConciliacionModel {
                    AND fechadep >= ? AND fechadep <= ? AND fechadep <= CURDATE()
              ORDER BY fechadep DESC, numero"
         );
-        $stmt->execute([$desde, $hasta]);
+        $stmt->execute([max($desde, self::INICIO_CONCILIACION), $hasta]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
