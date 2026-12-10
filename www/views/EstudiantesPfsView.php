@@ -501,7 +501,7 @@ class EstudiantesPfsView {
                         </form>
                     <?php else: ?>
                         <h2>🚪 Registrar retiro</h2>
-                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción del Panel del Administrador. La lista de quienes deben 3 meses o más está en Administración → Sugeridos para retiro.</div>
+                        <div class="ayuda">Úsalo cuando el estudiante deja de estudiar. Queda inactivo, sale de sus grupos y cuenta en la deserción de Indicadores y Alertas. La lista de quienes deben 3 meses o más está en Herramientas → Sugeridos para retiro.</div>
                         <form method="POST" action="estudiantespfs.php?action=retirar" onsubmit="return confirm('¿Registrar el retiro de este estudiante?');">
                             <input type="hidden" name="carnet" value="<?= (int)$e['idestudiante'] ?>">
                             <div>

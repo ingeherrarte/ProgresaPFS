@@ -34,6 +34,7 @@ class AdminView {
                 text-decoration: none; transition: transform .15s;
             }
             .acceso:hover { transform: translateY(-2px); }
+            h2.grupo { font-size: 15px; color: var(--acento); margin-bottom: 14px; }
             .acceso .icono { font-size: 28px; margin-bottom: 8px; }
             .acceso .titulo { font-size: 14px; font-weight: bold; color: var(--acento); }
             fieldset { border: 1px solid var(--borde-input); border-radius: 6px; padding: 14px 18px; margin-bottom: 18px; }
@@ -102,6 +103,33 @@ class AdminView {
         <?php
     }
 
+    // Menú de Herramientas agrupado por tipo de tarea. Cada opción aparece
+    // solo si el rol la puede usar; un grupo sin opciones no se muestra.
+    // Los indicadores (Panel, Dashboard) no van aquí: están en el Inicio.
+    private static function gruposMenu(): array {
+        $admin = Auth::esAdministrador();
+        $correcciones = [];
+        if (Auth::puedeAnularRecibos())     $correcciones[] = ['🚫', 'Anular Recibo', 'admin.php?action=anular'];
+        if ($admin)                         $correcciones[] = ['🧾', 'Editar Recibo', 'admin.php?action=editar_recibo'];
+        if ($admin)                         $correcciones[] = ['🏦', 'Editar Depósito', 'admin.php?action=editar_deposito'];
+        if (Auth::puedeEditarEstudiantes()) $correcciones[] = ['✏️', 'Editar Estudiante', 'admin.php?action=editar_estudiante'];
+
+        $seguimiento = [];
+        if (Auth::puedeEditarEstudiantes()) $seguimiento[] = ['🚪', 'Sugeridos para retiro (mora)', 'admin.php?action=retiros'];
+
+        $seguridad = [];
+        if ($admin) $seguridad[] = ['👥', 'Gestionar Usuarios', 'usuarios.php'];
+        if ($admin) $seguridad[] = ['🕓', 'Registro de Accesos', 'accesos.php'];
+        $seguridad[] = ['💾', 'Respaldo de Base de Datos', 'admin.php?action=backup'];
+
+        return [
+            'Correcciones' => $correcciones,
+            'Seguimiento'  => $seguimiento,
+            'Seguridad'    => $seguridad,
+            'Mi cuenta'    => [['🔑', 'Cambiar Contraseña', 'usuarios.php?action=password']],
+        ];
+    }
+
     public static function mostrarMenu(): void {
         ?>
         <!DOCTYPE html>
@@ -109,68 +137,28 @@ class AdminView {
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Administración — CETECPRO</title>
+            <title>Herramientas — CETECPRO</title>
             <?php Tema::scriptInicial(); ?>
             <?php self::estilos(); ?>
         </head>
         <body>
             <?php self::barra(); ?>
-            <h1>Administración</h1>
+            <h1>Herramientas</h1>
 
-            <div class="card">
-                <div class="accesos">
-                    <?php if (Auth::puedeAnularRecibos()): ?>
-                        <a class="acceso" href="admin.php?action=anular">
-                            <div class="icono">🚫</div>
-                            <div class="titulo">Anular Recibo</div>
-                        </a>
-                    <?php endif; ?>
-                    <?php if (Auth::puedeEditarEstudiantes()): ?>
-                        <a class="acceso" href="admin.php?action=editar_estudiante">
-                            <div class="icono">✏️</div>
-                            <div class="titulo">Editar Estudiante</div>
-                        </a>
-                        <a class="acceso" href="admin.php?action=retiros">
-                            <div class="icono">🚪</div>
-                            <div class="titulo">Sugeridos para retiro (mora)</div>
-                        </a>
-                    <?php endif; ?>
-                    <a class="acceso" href="usuarios.php?action=password">
-                        <div class="icono">🔑</div>
-                        <div class="titulo">Cambiar Contraseña</div>
-                    </a>
-                    <a class="acceso" href="admin.php?action=backup">
-                        <div class="icono">💾</div>
-                        <div class="titulo">Respaldo de Base de Datos</div>
-                    </a>
-                    <?php if (Auth::esAdministrador()): ?>
-                        <a class="acceso" href="dashboard.php">
-                            <div class="icono">📊</div>
-                            <div class="titulo">Dashboard de Ingresos</div>
-                        </a>
-                        <a class="acceso" href="panel_admin.php">
-                            <div class="icono">🧭</div>
-                            <div class="titulo">Panel del Administrador</div>
-                        </a>
-                        <a class="acceso" href="admin.php?action=editar_recibo">
-                            <div class="icono">🧾</div>
-                            <div class="titulo">Editar Recibo</div>
-                        </a>
-                        <a class="acceso" href="admin.php?action=editar_deposito">
-                            <div class="icono">🏦</div>
-                            <div class="titulo">Editar Depósito</div>
-                        </a>
-                        <a class="acceso" href="usuarios.php">
-                            <div class="icono">👥</div>
-                            <div class="titulo">Gestionar Usuarios</div>
-                        </a>
-                        <a class="acceso" href="accesos.php">
-                            <div class="icono">🕓</div>
-                            <div class="titulo">Registro de Accesos</div>
-                        </a>
-                    <?php endif; ?>
+            <?php foreach (self::gruposMenu() as $grupo => $items): ?>
+                <?php if (!$items) continue; ?>
+                <div class="card">
+                    <h2 class="grupo"><?= htmlspecialchars($grupo) ?></h2>
+                    <div class="accesos">
+                        <?php foreach ($items as [$icono, $titulo, $href]): ?>
+                            <a class="acceso" href="<?= htmlspecialchars($href) ?>">
+                                <div class="icono"><?= $icono ?></div>
+                                <div class="titulo"><?= htmlspecialchars($titulo) ?></div>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
-            </div>
+            <?php endforeach; ?>
             <?php Tema::script(); ?>
         </body>
         </html>

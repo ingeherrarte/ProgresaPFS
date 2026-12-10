@@ -145,7 +145,7 @@ class DashboardView {
             <span class="usuario">Usuario: <b><?= htmlspecialchars(Auth::nombreActual()) ?></b></span>
             <span>
                 <a href="inicio.php">Inicio</a>
-                <a href="admin.php">Administración</a>
+                <a href="admin.php">Herramientas</a>
                 <a href="login.php?action=logout">Cerrar sesión</a>
                 <?php Tema::boton(); ?>
             </span>

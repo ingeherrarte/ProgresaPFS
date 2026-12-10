@@ -178,7 +178,7 @@ class CuadreDepositosView {
                 </table>
                 </div>
                 <?php if (!$puedeEditar): ?>
-                    <p class="nota">Para corregirlas, pide a un administrador que las edite en Administración → Editar depósito.</p>
+                    <p class="nota">Para corregirlas, pide a un administrador que las edite en Herramientas → Editar depósito.</p>
                 <?php endif; ?>
             </div>
             <?php endif; ?>

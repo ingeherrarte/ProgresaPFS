@@ -43,7 +43,7 @@ class PanelAdminView {
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Panel del Administrador — CETECPRO</title>
+            <title>Indicadores y Alertas — CETECPRO</title>
             <?php Tema::scriptInicial(); ?>
             <style>
                 <?php Tema::tokensBase(); ?>
@@ -106,12 +106,12 @@ class PanelAdminView {
                 <span class="usuario">Usuario: <b><?= $h(Auth::nombreActual()) ?></b></span>
                 <span>
                     <a href="inicio.php">Inicio</a>
-                    <a href="admin.php">Administración</a>
+                    <a href="admin.php">Herramientas</a>
                     <a href="login.php?action=logout">Cerrar sesión</a>
                     <?php Tema::boton(); ?>
                 </span>
             </div>
-            <h1>Panel del Administrador</h1>
+            <h1>Indicadores y Alertas</h1>
             <p class="sub">Alertas de depósitos y conciliación · ingreso por curso · inscritos <?= (int)$d['anioInscritos'] ?> · deserción</p>
             <nav class="indice">
                 <a href="#alertas">🚨 Alertas (<?= array_sum($al['conteo']) ?>)</a>

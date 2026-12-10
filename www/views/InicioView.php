@@ -130,7 +130,7 @@ class InicioView {
             <?php endforeach; ?>
             <a class="acceso" href="admin.php">
                 <div class="icono">⚙️</div>
-                <div class="titulo">Administración</div>
+                <div class="titulo">Herramientas</div>
             </a>
         </div>
         <?php
@@ -170,7 +170,7 @@ class InicioView {
     }
 
     // Accesos que solo ve el rol administrador en el menú principal (las tres
-    // vistas de Inicio). Igual que en Administración: el Panel muestra montos
+    // vistas de Inicio). Igual que en Herramientas: el Panel muestra montos
     // de todos los cursos. Las páginas validan el rol por su cuenta; esto
     // solo decide qué se muestra en el menú.
     private static function accesosAdministrador(): array {
@@ -178,13 +178,13 @@ class InicioView {
             return [];
         }
         return [
-            ['icono' => '🧭', 'titulo' => 'Panel del Administrador', 'href' => 'panel_admin.php'],
+            ['icono' => '🧭', 'titulo' => 'Indicadores y Alertas', 'href' => 'panel_admin.php'],
             ['icono' => '📊', 'titulo' => 'Dashboard de Ingresos', 'href' => 'dashboard.php'],
         ];
     }
 
     // Menú del panel moderno: los accesos de todos + los del administrador,
-    // justo antes de "Administración".
+    // justo antes de "Herramientas".
     private static function navItems(): array {
         $items = self::$navItems;
         $admin = array_pop($items);
@@ -208,7 +208,7 @@ class InicioView {
         ['icono' => '🔗', 'titulo' => 'Conciliación de Transferencias', 'href' => 'conciliacion.php'],
         ['icono' => '📋', 'titulo' => 'Asistencia', 'href' => 'asistencia.php'],
         ['icono' => '📝', 'titulo' => 'Notas', 'href' => 'notas.php'],
-        ['icono' => '⚙️', 'titulo' => 'Administración', 'href' => 'admin.php'],
+        ['icono' => '⚙️', 'titulo' => 'Herramientas', 'href' => 'admin.php'],
     ];
 
     public static function mostrarModerno(array $stats, bool $sinPermiso = false): void {
