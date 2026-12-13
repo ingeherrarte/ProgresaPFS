@@ -482,14 +482,10 @@ class PanelAdminView {
         $nuevos = count(array_filter($lista, fn($f) => $f['nuevo']));
         $retirados = count(array_filter($lista, fn($f) => !empty($f['fecha_retiro'])));
         $porMonto = ['250' => 0, '275' => 0, '300' => 0, 'otro' => 0];
-        $porGrupo = [];
         foreach ($lista as $f) {
             $m = (string)(int)round((float)$f['monto']);
             $porMonto[isset($porMonto[$m]) ? $m : 'otro']++;
-            $clave = self::grupo($f['curso'], $f['plan'], $f['jornada']);
-            $porGrupo[$clave] = ($porGrupo[$clave] ?? 0) + 1;
         }
-        arsort($porGrupo);
         $desde = sprintf('%04d-%02d-01', $anio - 1, PanelAdminModel::MES_INICIO_PREINSCRIPCION);
         ?>
         <div class="card" id="inscritos">
@@ -525,18 +521,6 @@ class PanelAdminView {
                             <?php foreach ($porMonto as $m => $n): ?>
                                 <tr><td><?= $m === 'otro' ? 'Otro monto' : 'Q ' . $m ?></td><td class="num"><?= $n ?></td><td class="num"><?= self::pct($n, count($lista)) ?></td></tr>
                             <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-                <div>
-                    <h3>Por curso · día · jornada</h3>
-                    <table>
-                        <thead><tr><th>Grupo</th><th class="num">Estudiantes</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($porGrupo as $g => $n): ?>
-                                <tr><td><?= $h($g) ?></td><td class="num"><?= $n ?></td></tr>
-                            <?php endforeach; ?>
-                            <?php if (!$porGrupo): ?><tr><td colspan="2" class="vacio">Sin inscritos todavía</td></tr><?php endif; ?>
                         </tbody>
                     </table>
                 </div>
