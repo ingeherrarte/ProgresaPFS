@@ -25,10 +25,9 @@ class PanelAdminController {
         $anioInscritos = $anio('inscritos', $anioActual + 1);
         $cohorte = $anio('cohorte', $anioActual);
 
+        // La lista va completa: el filtro por tipo (y fecha/mes) lo hace la
+        // DataTable en el navegador; ?alerta= solo preselecciona el tipo.
         $alertas = PanelAdminModel::alertas($db);
-        if ($tipoAlerta !== 'todas') {
-            $alertas['lista'] = array_values(array_filter($alertas['lista'], fn($a) => $a['tipo'] === $tipoAlerta));
-        }
 
         PanelAdminView::mostrar([
             'alertas' => $alertas,
