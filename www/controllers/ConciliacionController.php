@@ -122,11 +122,15 @@ class ConciliacionController {
         }
     }
 
-    // Default: 1 de enero del año actual, para no arrastrar años de
-    // histórico que no hace falta conciliar. El admin puede ampliarlo o
+    // Default de todos los filtros "desde": día 01 del mes anterior (lo
+    // más común es revisar un mes completo). El admin puede ampliarlo o
     // acotarlo desde el filtro de la vista.
+    public static function inicioMesAnterior(): string {
+        return date('Y-m-01', strtotime('first day of last month'));
+    }
+
     private function fechaDesde(?string $valor): string {
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$valor) ? $valor : date('Y-01-01');
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$valor) ? $valor : self::inicioMesAnterior();
     }
 
     // Default: hoy. El rango normal de trabajo es el período que cubre el
@@ -135,13 +139,11 @@ class ConciliacionController {
         return preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$valor) ? $valor : date('Y-m-d');
     }
 
-    // Default propio para el formulario de SUBIDA (distinto del "Revisar
-    // desde" de la lista de pendientes, que default a 1 de enero para no
-    // esconder histórico atrasado): los estados de cuenta que se suben son
-    // casi siempre de los últimos días, así que partir de hoy-8 evita tener
-    // que mover la fecha a mano cada vez.
+    // Formulario de SUBIDA: mismo default que los demás filtros (01 del
+    // mes anterior). Se mantiene como función aparte porque su rango viaja
+    // por POST y se recalcula por separado del de "Revisar desde".
     private function fechaDesdeSubida(?string $valor): string {
-        return preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$valor) ? $valor : date('Y-m-d', strtotime('-8 days'));
+        return $this->fechaDesde($valor);
     }
 
     // Si el usuario invierte el rango (hasta < desde) no se devuelve nunca
@@ -493,8 +495,8 @@ class ConciliacionController {
             $this->limpiarColaImportacion();
             // null,null (no $desde/$hasta explícitos): al terminar una
             // importación, "Recibos pendientes" debe volver a su propio
-            // default (todo el histórico sin resolver desde el 1 de enero),
-            // no quedarse acotado a los 8 días del formulario de subida —
+            // default (desde el 01 del mes anterior), no quedarse acotado
+            // al rango que se usó en el formulario de subida —
             // el formulario de subida recalcula su propio sugerido aparte,
             // a partir de lo que siga en $_POST de este mismo request.
             $this->form($mensaje, null, null, null);
@@ -1152,7 +1154,7 @@ class ConciliacionController {
             exit;
         }
 
-        $desde = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['desde'] ?? '')) ? $_GET['desde'] : date('Y-m-d', strtotime('-7 days'));
+        $desde = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['desde'] ?? '')) ? $_GET['desde'] : self::inicioMesAnterior();
         $hasta = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['hasta'] ?? '')) ? $_GET['hasta'] : date('Y-m-d');
         if ($hasta < $desde) { [$desde, $hasta] = [$hasta, $desde]; }
         $cuenta = trim($_GET['cuenta'] ?? '') ?: null;
