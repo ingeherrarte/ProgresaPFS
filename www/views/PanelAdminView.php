@@ -103,7 +103,8 @@ class PanelAdminView {
                 button.tile { font: inherit; text-align: left; cursor: pointer; width: 100%; }
                 .filtros-alertas { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; font-size: 13px; }
                 .filtros-alertas label { display: flex; flex-direction: column; gap: 3px; font-weight: bold; font-size: 12px; color: var(--texto-muted); }
-                .filtros-alertas input { padding: 6px 8px; font-size: 14px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--texto); min-width: 220px; }
+                .filtros-alertas input { padding: 6px 8px; font-size: 14px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--texto); }
+                .filtros-alertas input[type="search"] { min-width: 220px; }
                 .filtros-alertas button { padding: 7px 12px; font-size: 13px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--acento); font-weight: bold; cursor: pointer; }
                 /* DataTables con los colores del tema (claro/oscuro). */
                 div.dt-container { font-size: 13px; color: inherit; }
@@ -198,25 +199,20 @@ class PanelAdminView {
                     }
                 }
                 krsort($meses);
-                $anioJulio = (int)date('n') >= 7 ? (int)date('Y') : (int)date('Y') - 1;
-                $periodos = [
-                    '' => ['Todas las fechas', ''],
-                    'julio' => ["Desde julio $anioJulio", "$anioJulio-07-01"],
-                    '6m' => ['Últimos 6 meses', date('Y-m-d', strtotime('-6 months'))],
-                    '3m' => ['Últimos 3 meses', date('Y-m-d', strtotime('-3 months'))],
-                ];
+                // Mismo default que los filtros de Conciliación: 01 del mes anterior a hoy.
+                $desdeDef = date('Y-m-01', strtotime('first day of last month'));
+                $hastaDef = date('Y-m-d');
                 ?>
                 <div class="filtros-alertas">
-                    <label>Período
-                        <select id="filtroPeriodo">
-                            <?php foreach ($periodos as $v => [$etq, $desde]): ?>
-                                <option value="<?= $v ?>" data-desde="<?= $desde ?>"><?= $h($etq) ?><?= $desde ? ' (' . self::f($desde) . ')' : '' ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                    <label>Desde
+                        <input type="date" id="filtroDesde" value="<?= $desdeDef ?>" data-defecto="<?= $desdeDef ?>">
+                    </label>
+                    <label>Hasta
+                        <input type="date" id="filtroHasta" value="<?= $hastaDef ?>" data-defecto="<?= $hastaDef ?>">
                     </label>
                     <label>Mes
-                        <select id="filtroMes">
-                            <option value="">Todos los meses</option>
+                        <select id="filtroMes" title="Atajo: llena Desde y Hasta con el mes elegido">
+                            <option value="">— Elegir mes —</option>
                             <?php foreach (array_keys($meses) as $m): ?>
                                 <option value="<?= $m ?>"><?= self::MESES[(int)substr($m, 5, 2)] . ' ' . substr($m, 0, 4) ?></option>
                             <?php endforeach; ?>
@@ -290,8 +286,9 @@ class PanelAdminView {
         <?php
     }
 
-    // Lista de alertas como DataTable: período (desde julio / últimos 6 o 3
-    // meses), mes, tipo, búsqueda, orden y paginación. Las columnas 6 (fecha
+    // Lista de alertas como DataTable: Desde/Hasta (default 01 del mes
+    // anterior a hoy; "Mes" es un atajo que los llena), tipo, búsqueda,
+    // orden y paginación. Las columnas 6 (fecha
     // ISO) y 7 (código de tipo) están ocultas y sirven solo para filtrar.
     // Los filtros se guardan en sessionStorage para que, al volver de
     // "Revisar →", la tabla quede igual. ?alerta=X (enlaces viejos) manda.
@@ -301,8 +298,9 @@ class PanelAdminView {
             (function () {
                 const el = document.getElementById('tablaAlertas');
                 if (!el) return;
-                const COL_ISO = 6, COL_TIPO = 7, CLAVE = 'panel_alertas_filtros';
-                const selPeriodo = document.getElementById('filtroPeriodo');
+                const COL_ISO = 6, COL_TIPO = 7, CLAVE = 'panel_alertas_filtros_v2';
+                const inpDesde = document.getElementById('filtroDesde');
+                const inpHasta = document.getElementById('filtroHasta');
                 const selMes = document.getElementById('filtroMes');
                 const selTipo = document.getElementById('filtroTipo');
                 const selLargo = document.getElementById('filtroLargo');
@@ -313,18 +311,19 @@ class PanelAdminView {
                 let guardado = {};
                 try { guardado = JSON.parse(sessionStorage.getItem(CLAVE) || '{}'); } catch (e) {}
                 const poner = (sel, v) => { sel.value = v || ''; if (sel.selectedIndex < 0) sel.value = ''; };
-                poner(selPeriodo, guardado.periodo);
+                if ('desde' in guardado) inpDesde.value = guardado.desde;
+                if ('hasta' in guardado) inpHasta.value = guardado.hasta;
                 poner(selMes, guardado.mes);
                 poner(selTipo, selTipo.dataset.inicial || guardado.tipo);
 
-                const desdePeriodo = () => selPeriodo.selectedOptions[0]?.dataset.desde || '';
-
-                // Filtro por período / mes (sin tipo): se usa también para los conteos.
+                // Filtro por Desde/Hasta (sin tipo): se usa también para los conteos.
+                // Fecha vacía = sin límite. Si se invierten, se intercambian.
+                // Alertas sin fecha (cuenta nunca importada) = siempre visibles.
                 const pasaFecha = (iso) => {
-                    const mes = selMes.value, desde = desdePeriodo();
-                    if (mes) return iso.startsWith(mes);
-                    if (desde && iso) return iso >= desde;   // sin fecha (cuenta nunca importada) = siempre visible
-                    return true;
+                    if (!iso) return true;
+                    let a = inpDesde.value, b = inpHasta.value;
+                    if (a && b && b < a) [a, b] = [b, a];
+                    return (!a || iso >= a) && (!b || iso <= b);
                 };
                 DataTable.ext.search.push((settings, data) => {
                     if (settings.nTable !== el) return true;
@@ -356,7 +355,7 @@ class PanelAdminView {
                 if (selLargo.selectedIndex < 0) selLargo.value = '25';
                 inpBuscar.value = tabla.search();
 
-                // Conteo de cada tipo dentro del período/mes elegido, en las opciones del filtro "Tipo".
+                // Conteo de cada tipo dentro del rango elegido, en las opciones del filtro "Tipo".
                 const actualizar = () => {
                     const n = {};
                     tabla.rows().data().each((fila) => {
@@ -370,13 +369,20 @@ class PanelAdminView {
                     }
                     selTipo.options[0].textContent = 'Todos los tipos (' + total + ')';
                     tiles.forEach((t) => t.classList.toggle('sel', t.dataset.tipo === selTipo.value));
-                    sessionStorage.setItem(CLAVE, JSON.stringify({ periodo: selPeriodo.value, mes: selMes.value, tipo: selTipo.value }));
+                    sessionStorage.setItem(CLAVE, JSON.stringify({ desde: inpDesde.value, hasta: inpHasta.value, mes: selMes.value, tipo: selTipo.value }));
                 };
                 const redibujar = (reiniciarPagina = true) => { actualizar(); tabla.draw(reiniciarPagina !== false); };
 
-                // Período y mes se excluyen: elegir uno limpia el otro.
-                selPeriodo.addEventListener('change', () => { if (selPeriodo.value) selMes.value = ''; redibujar(); });
-                selMes.addEventListener('change', () => { if (selMes.value) selPeriodo.value = ''; redibujar(); });
+                // "Mes" llena Desde/Hasta con ese mes; cambiar una fecha a mano lo desmarca.
+                selMes.addEventListener('change', () => {
+                    const m = selMes.value;
+                    if (!m) return;
+                    const [y, mm] = m.split('-').map(Number);
+                    inpDesde.value = m + '-01';
+                    inpHasta.value = m + '-' + String(new Date(y, mm, 0).getDate()).padStart(2, '0');
+                    redibujar();
+                });
+                [inpDesde, inpHasta].forEach((i) => i.addEventListener('change', () => { selMes.value = ''; redibujar(); }));
                 selTipo.addEventListener('change', redibujar);
                 tiles.forEach((t) => t.addEventListener('click', () => {
                     selTipo.value = selTipo.value === t.dataset.tipo ? '' : t.dataset.tipo;
@@ -385,7 +391,9 @@ class PanelAdminView {
                 selLargo.addEventListener('change', () => tabla.page.len(parseInt(selLargo.value, 10)).draw());
                 inpBuscar.addEventListener('input', () => tabla.search(inpBuscar.value).draw());
                 document.getElementById('limpiarFiltrosAlertas').addEventListener('click', () => {
-                    selPeriodo.value = ''; selMes.value = ''; selTipo.value = ''; inpBuscar.value = '';
+                    // Vuelve al rango por defecto (01 del mes anterior a hoy).
+                    inpDesde.value = inpDesde.dataset.defecto; inpHasta.value = inpHasta.dataset.defecto;
+                    selMes.value = ''; selTipo.value = ''; inpBuscar.value = '';
                     tabla.search('');
                     redibujar();
                 });
