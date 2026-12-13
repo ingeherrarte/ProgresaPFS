@@ -45,6 +45,7 @@ class PanelAdminView {
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>Indicadores y Alertas — CETECPRO</title>
             <?php Tema::scriptInicial(); ?>
+            <link rel="stylesheet" href="assets/lib/datatables/dataTables-2.1.8.min.css">
             <style>
                 <?php Tema::tokensBase(); ?>
                 :root { --mal: #c62828; --ver-bg: #e3f2fd; --ver-texto: #1565c0; --ver-borde: #90caf9; }
@@ -99,6 +100,23 @@ class PanelAdminView {
                 summary { cursor: pointer; font-weight: bold; color: var(--acento); font-size: 13px; }
                 .dos-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
                 .nota { font-size: 12px; color: var(--texto-muted); margin-top: 10px; line-height: 1.5; }
+                button.tile { font: inherit; text-align: left; cursor: pointer; width: 100%; }
+                .filtros-alertas { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; font-size: 13px; }
+                .filtros-alertas label { display: flex; flex-direction: column; gap: 3px; font-weight: bold; font-size: 12px; color: var(--texto-muted); }
+                .filtros-alertas input { padding: 6px 8px; font-size: 14px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--texto); min-width: 220px; }
+                .filtros-alertas button { padding: 7px 12px; font-size: 13px; border: 1px solid var(--borde-input); border-radius: 4px; background: var(--bg-tarjeta); color: var(--acento); font-weight: bold; cursor: pointer; }
+                /* DataTables con los colores del tema (claro/oscuro). */
+                div.dt-container { font-size: 13px; color: inherit; }
+                div.dt-container .dt-paging .dt-paging-button { color: inherit !important; border-radius: 4px; }
+                div.dt-container .dt-paging .dt-paging-button.current,
+                div.dt-container .dt-paging .dt-paging-button.current:hover { background: var(--tabla-header-bg) !important; color: var(--tabla-header-texto) !important; border: 1px solid var(--tabla-borde) !important; }
+                div.dt-container .dt-paging .dt-paging-button:hover { background: var(--tabla-borde) !important; color: inherit !important; border-color: var(--tabla-borde) !important; }
+                div.dt-container .dt-info { color: inherit; }
+                table.dataTable { border-collapse: collapse !important; }
+                table.dataTable > thead > tr > th, table.dataTable > tbody > tr > td { border: 1px solid var(--tabla-borde); padding: 6px 8px; }
+                table.dataTable > tbody > tr { background: transparent; }
+                table.dataTable th.dt-type-date, table.dataTable td.dt-type-date { text-align: left; }
+                #tablaAlertas td:first-child { white-space: nowrap; }
             </style>
         </head>
         <body>
@@ -125,6 +143,9 @@ class PanelAdminView {
             <?php self::seccionInscritos($d, $h, $qs); ?>
             <?php self::seccionDesercion($d, $h, $qs); ?>
 
+            <script src="assets/lib/datatables/jquery-3.7.1.min.js"></script>
+            <script src="assets/lib/datatables/dataTables-2.1.8.min.js"></script>
+            <?php self::scriptAlertas($d); ?>
             <?php Tema::script(); ?>
         </body>
         </html>
@@ -157,35 +178,87 @@ class PanelAdminView {
                     <div class="etq">Pendiente de depositar acumulado (desde <?= self::f(DepositosModel::INICIO_CUADRE) ?>)</div>
                 </div>
                 <?php foreach (self::TIPOS as $clave => [$etq, $clase]): ?>
-                    <a class="tile <?= $al['conteo'][$clave] ? $clase : 'est-ok' ?> <?= $tipo === $clave ? 'sel' : '' ?>"
-                       href="<?= $h($qs(['alerta' => $tipo === $clave ? 'todas' : $clave])) ?>#alertas">
+                    <button type="button" class="tile <?= $al['conteo'][$clave] ? $clase : 'est-ok' ?>" data-tipo="<?= $clave ?>"
+                            title="Clic para ver solo este tipo (otro clic quita el filtro)">
                         <div class="valor"><?= (int)$al['conteo'][$clave] ?></div>
                         <div class="etq"><?= $etq ?></div>
                         <?php if ($al['montos'][$clave] > 0): ?><div class="extra"><?= self::q($al['montos'][$clave]) ?></div><?php endif; ?>
-                    </a>
+                    </button>
                 <?php endforeach; ?>
             </div>
 
             <?php if (empty($al['lista'])): ?>
-                <p class="sin-datos">✅ No hay alertas <?= $tipo !== 'todas' ? 'de este tipo' : '' ?>.</p>
-            <?php else: ?>
-                <div class="tabla-scroll alto">
-                    <table>
-                        <thead><tr><th>Fecha</th><th>Tipo</th><th>Alerta</th><th>Detalle</th><th class="num">Monto</th><th></th></tr></thead>
-                        <tbody>
-                            <?php foreach ($al['lista'] as $a): [$etq, $clase] = self::TIPOS[$a['tipo']]; ?>
-                                <tr>
-                                    <td><?= self::f($a['fecha']) ?></td>
-                                    <td><span class="chip <?= $clase ?>"><?= $etq ?></span></td>
-                                    <td><?= $h($a['titulo']) ?></td>
-                                    <td><?= $h($a['detalle']) ?></td>
-                                    <td class="num"><?= self::q($a['monto']) ?></td>
-                                    <td><a class="ir" href="<?= $h($a['link']) ?>">Revisar →</a></td>
-                                </tr>
+                <p class="sin-datos">✅ No hay alertas.</p>
+            <?php else:
+                // Meses que tienen alertas (para el filtro "Mes"), del más reciente al más antiguo.
+                $meses = [];
+                foreach ($al['lista'] as $a) {
+                    if ($a['fecha'] !== '' && strpos($a['fecha'], '0000') !== 0) {
+                        $meses[substr($a['fecha'], 0, 7)] = true;
+                    }
+                }
+                krsort($meses);
+                $anioJulio = (int)date('n') >= 7 ? (int)date('Y') : (int)date('Y') - 1;
+                $periodos = [
+                    '' => ['Todas las fechas', ''],
+                    'julio' => ["Desde julio $anioJulio", "$anioJulio-07-01"],
+                    '6m' => ['Últimos 6 meses', date('Y-m-d', strtotime('-6 months'))],
+                    '3m' => ['Últimos 3 meses', date('Y-m-d', strtotime('-3 months'))],
+                ];
+                ?>
+                <div class="filtros-alertas">
+                    <label>Período
+                        <select id="filtroPeriodo">
+                            <?php foreach ($periodos as $v => [$etq, $desde]): ?>
+                                <option value="<?= $v ?>" data-desde="<?= $desde ?>"><?= $h($etq) ?><?= $desde ? ' (' . self::f($desde) . ')' : '' ?></option>
                             <?php endforeach; ?>
-                        </tbody>
-                    </table>
+                        </select>
+                    </label>
+                    <label>Mes
+                        <select id="filtroMes">
+                            <option value="">Todos los meses</option>
+                            <?php foreach (array_keys($meses) as $m): ?>
+                                <option value="<?= $m ?>"><?= self::MESES[(int)substr($m, 5, 2)] . ' ' . substr($m, 0, 4) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Tipo
+                        <select id="filtroTipo" data-inicial="<?= $h($tipo === 'todas' ? '' : $tipo) ?>">
+                            <option value="">Todos los tipos</option>
+                            <?php foreach (self::TIPOS as $clave => [$etq]): ?>
+                                <option value="<?= $clave ?>" data-etq="<?= $h($etq) ?>"><?= $etq ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Mostrar
+                        <select id="filtroLargo">
+                            <?php foreach ([10, 25, 50, 100, -1] as $n): ?>
+                                <option value="<?= $n ?>" <?= $n === 25 ? 'selected' : '' ?>><?= $n === -1 ? 'Todas' : $n ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Buscar
+                        <input type="search" id="filtroBuscar" placeholder="Recibo, carné, boleta, banco…">
+                    </label>
+                    <button type="button" id="limpiarFiltrosAlertas">Limpiar filtros</button>
                 </div>
+                <table id="tablaAlertas">
+                    <thead><tr><th>Fecha</th><th>Tipo</th><th>Alerta</th><th>Detalle</th><th class="num">Monto</th><th></th><th>iso</th><th>tipo</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($al['lista'] as $a): [$etq, $clase] = self::TIPOS[$a['tipo']]; ?>
+                            <tr>
+                                <td data-order="<?= $h($a['fecha'] ?: '9999-12-31') ?>"><?= self::f($a['fecha']) ?></td>
+                                <td><span class="chip <?= $clase ?>"><?= $etq ?></span></td>
+                                <td><?= $h($a['titulo']) ?></td>
+                                <td><?= $h($a['detalle']) ?></td>
+                                <td class="num" data-order="<?= (float)($a['monto'] ?? 0) ?>"><?= self::q($a['monto']) ?></td>
+                                <td><a class="ir" href="<?= $h($a['link']) ?>">Revisar →</a></td>
+                                <td><?= $h($a['fecha']) ?></td>
+                                <td><?= $a['tipo'] ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
             <?php endif; ?>
             <?php if (!empty($al['rezago'])): $tn = array_sum(array_column($al['rezago'], 'cantidad')); $tm = array_sum(array_column($al['rezago'], 'monto')); ?>
                 <details>
@@ -217,6 +290,111 @@ class PanelAdminView {
         <?php
     }
 
+    // Lista de alertas como DataTable: período (desde julio / últimos 6 o 3
+    // meses), mes, tipo, búsqueda, orden y paginación. Las columnas 6 (fecha
+    // ISO) y 7 (código de tipo) están ocultas y sirven solo para filtrar.
+    // Los filtros se guardan en sessionStorage para que, al volver de
+    // "Revisar →", la tabla quede igual. ?alerta=X (enlaces viejos) manda.
+    private static function scriptAlertas(array $d): void {
+        ?>
+        <script>
+            (function () {
+                const el = document.getElementById('tablaAlertas');
+                if (!el) return;
+                const COL_ISO = 6, COL_TIPO = 7, CLAVE = 'panel_alertas_filtros';
+                const selPeriodo = document.getElementById('filtroPeriodo');
+                const selMes = document.getElementById('filtroMes');
+                const selTipo = document.getElementById('filtroTipo');
+                const selLargo = document.getElementById('filtroLargo');
+                const inpBuscar = document.getElementById('filtroBuscar');
+                const tiles = document.querySelectorAll('#alertas .tile[data-tipo]');
+
+                // Restaura filtros guardados; un ?alerta= en la URL tiene prioridad.
+                let guardado = {};
+                try { guardado = JSON.parse(sessionStorage.getItem(CLAVE) || '{}'); } catch (e) {}
+                const poner = (sel, v) => { sel.value = v || ''; if (sel.selectedIndex < 0) sel.value = ''; };
+                poner(selPeriodo, guardado.periodo);
+                poner(selMes, guardado.mes);
+                poner(selTipo, selTipo.dataset.inicial || guardado.tipo);
+
+                const desdePeriodo = () => selPeriodo.selectedOptions[0]?.dataset.desde || '';
+
+                // Filtro por período / mes (sin tipo): se usa también para los conteos.
+                const pasaFecha = (iso) => {
+                    const mes = selMes.value, desde = desdePeriodo();
+                    if (mes) return iso.startsWith(mes);
+                    if (desde && iso) return iso >= desde;   // sin fecha (cuenta nunca importada) = siempre visible
+                    return true;
+                };
+                DataTable.ext.search.push((settings, data) => {
+                    if (settings.nTable !== el) return true;
+                    if (!pasaFecha(data[COL_ISO])) return false;
+                    return !selTipo.value || data[COL_TIPO] === selTipo.value;
+                });
+
+                const tabla = new DataTable(el, {
+                    order: [[0, 'desc']],
+                    pageLength: 25,
+                    stateSave: true,
+                    stateDuration: -1,
+                    autoWidth: false,
+                    layout: { topStart: null, topEnd: null, bottomStart: 'info', bottomEnd: 'paging' },
+                    columnDefs: [
+                        { targets: [COL_ISO, COL_TIPO], visible: false },
+                        { targets: [5], orderable: false },
+                    ],
+                    language: {
+                        info: 'Mostrando _START_ a _END_ de _TOTAL_ alertas',
+                        infoEmpty: 'Sin alertas que mostrar',
+                        infoFiltered: '(filtradas de _MAX_)',
+                        zeroRecords: 'Ninguna alerta coincide con los filtros',
+                        emptyTable: 'No hay alertas',
+                        paginate: { first: '«', previous: '‹', next: '›', last: '»' },
+                    },
+                });
+                selLargo.value = String(tabla.page.len());
+                if (selLargo.selectedIndex < 0) selLargo.value = '25';
+                inpBuscar.value = tabla.search();
+
+                // Conteo de cada tipo dentro del período/mes elegido, en las opciones del filtro "Tipo".
+                const actualizar = () => {
+                    const n = {};
+                    tabla.rows().data().each((fila) => {
+                        if (pasaFecha(fila[COL_ISO])) n[fila[COL_TIPO]] = (n[fila[COL_TIPO]] || 0) + 1;
+                    });
+                    let total = 0;
+                    for (const op of selTipo.options) {
+                        if (!op.value) continue;
+                        total += n[op.value] || 0;
+                        op.textContent = op.dataset.etq + ' (' + (n[op.value] || 0) + ')';
+                    }
+                    selTipo.options[0].textContent = 'Todos los tipos (' + total + ')';
+                    tiles.forEach((t) => t.classList.toggle('sel', t.dataset.tipo === selTipo.value));
+                    sessionStorage.setItem(CLAVE, JSON.stringify({ periodo: selPeriodo.value, mes: selMes.value, tipo: selTipo.value }));
+                };
+                const redibujar = (reiniciarPagina = true) => { actualizar(); tabla.draw(reiniciarPagina !== false); };
+
+                // Período y mes se excluyen: elegir uno limpia el otro.
+                selPeriodo.addEventListener('change', () => { if (selPeriodo.value) selMes.value = ''; redibujar(); });
+                selMes.addEventListener('change', () => { if (selMes.value) selPeriodo.value = ''; redibujar(); });
+                selTipo.addEventListener('change', redibujar);
+                tiles.forEach((t) => t.addEventListener('click', () => {
+                    selTipo.value = selTipo.value === t.dataset.tipo ? '' : t.dataset.tipo;
+                    redibujar();
+                }));
+                selLargo.addEventListener('change', () => tabla.page.len(parseInt(selLargo.value, 10)).draw());
+                inpBuscar.addEventListener('input', () => tabla.search(inpBuscar.value).draw());
+                document.getElementById('limpiarFiltrosAlertas').addEventListener('click', () => {
+                    selPeriodo.value = ''; selMes.value = ''; selTipo.value = ''; inpBuscar.value = '';
+                    tabla.search('');
+                    redibujar();
+                });
+                redibujar(false);   // primera carga: conserva la página guardada
+            })();
+        </script>
+        <?php
+    }
+
     private static function seccionIngresos(array $d, callable $h, callable $qs): void {
         $grupos = $d['ingresos'];
         $anio = $d['anioIngresos'];
@@ -234,7 +412,6 @@ class PanelAdminView {
             <div class="encabezado">
                 <h2>💰 Ingreso mensual por curso</h2>
                 <form method="GET" action="panel_admin.php#ingresos">
-                    <input type="hidden" name="alerta" value="<?= $h($d['tipoAlerta']) ?>">
                     <input type="hidden" name="inscritos" value="<?= (int)$d['anioInscritos'] ?>">
                     <input type="hidden" name="cohorte" value="<?= (int)$d['cohorte'] ?>">
                     <label for="anio">Año</label>
@@ -319,7 +496,6 @@ class PanelAdminView {
             <div class="encabezado">
                 <h2>🧑‍🎓 Inscritos para <?= $anio ?></h2>
                 <form method="GET" action="panel_admin.php#inscritos">
-                    <input type="hidden" name="alerta" value="<?= $h($d['tipoAlerta']) ?>">
                     <input type="hidden" name="anio" value="<?= (int)$d['anioIngresos'] ?>">
                     <input type="hidden" name="cohorte" value="<?= (int)$d['cohorte'] ?>">
                     <label for="ins">Año</label>
@@ -402,7 +578,6 @@ class PanelAdminView {
             <div class="encabezado">
                 <h2>📉 Deserción — cohorte <?= $c ?></h2>
                 <form method="GET" action="panel_admin.php#desercion">
-                    <input type="hidden" name="alerta" value="<?= $h($d['tipoAlerta']) ?>">
                     <input type="hidden" name="anio" value="<?= (int)$d['anioIngresos'] ?>">
                     <input type="hidden" name="inscritos" value="<?= (int)$d['anioInscritos'] ?>">
                     <label for="coh">Cohorte</label>
