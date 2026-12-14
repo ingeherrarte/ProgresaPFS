@@ -162,7 +162,76 @@ class ConciliacionModel {
         }
         unset($r);
 
+        self::resolverLineasCompartidas($pendientes);
+
         return $pendientes;
+    }
+
+    // Cada recibo busca sus candidatas por su cuenta (monto + banco + fecha),
+    // así que una misma línea puede salir para varios recibos a la vez (ej.
+    // dos boletas de Q 300 en BANRURAL con 1 día de diferencia y una sola
+    // línea libre). Sin esto, ambos recibos se mostraban con "✓" y la misma
+    // línea, y verificar el equivocado primero dejaba al correcto sin línea.
+    //   - Si la referencia de la línea es la boleta de UN solo recibo, la
+    //     línea es de ese recibo: se quita de las candidatas de los demás y
+    //     se les anota en 'reservadas' (para explicar por qué ya no sale).
+    //   - Si no se puede decidir (ninguno o varios coinciden por boleta), la
+    //     línea se deja en todos, marcada con 'compartida_con' (números de
+    //     los otros recibos) para que la vista avise y no la dé por segura.
+    private static function resolverLineasCompartidas(array &$pendientes): void {
+        $porLinea = []; // id de línea => [índice en $pendientes, ...]
+        $lineas = [];   // id de línea => fila de la línea
+        foreach ($pendientes as $i => $r) {
+            $pendientes[$i]['reservadas'] = [];
+            foreach ($r['candidatos'] as $c) {
+                $porLinea[(int)$c['id']][] = $i;
+                $lineas[(int)$c['id']] = $c;
+            }
+        }
+
+        foreach ($porLinea as $lineaId => $indices) {
+            if (count($indices) < 2) {
+                continue;
+            }
+            $ref = self::normalizarReferencia($lineas[$lineaId]['referencia']);
+            $duenos = $ref === '' ? [] : array_values(array_filter(
+                $indices,
+                fn($i) => self::normalizarReferencia($pendientes[$i]['nodeposito']) === $ref
+            ));
+
+            if (count($duenos) === 1) {
+                $dueno = $duenos[0];
+                foreach ($indices as $i) {
+                    if ($i === $dueno) {
+                        continue;
+                    }
+                    $pendientes[$i]['candidatos'] = array_values(array_filter(
+                        $pendientes[$i]['candidatos'],
+                        fn($c) => (int)$c['id'] !== $lineaId
+                    ));
+                    $pendientes[$i]['reservadas'][] = [
+                        'referencia' => $lineas[$lineaId]['referencia'],
+                        'recibo'     => (int)$pendientes[$dueno]['numero'],
+                    ];
+                }
+                continue;
+            }
+
+            foreach ($indices as $i) {
+                $otros = [];
+                foreach ($indices as $j) {
+                    if ($j !== $i) {
+                        $otros[] = (int)$pendientes[$j]['numero'];
+                    }
+                }
+                foreach ($pendientes[$i]['candidatos'] as &$c) {
+                    if ((int)$c['id'] === $lineaId) {
+                        $c['compartida_con'] = $otros;
+                    }
+                }
+                unset($c);
+            }
+        }
     }
 
     // Líneas del estado de cuenta ya importadas dentro del período, con el

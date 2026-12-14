@@ -134,6 +134,7 @@ class ConciliacionView {
     private const ESTADOS_LINEA = [
         'una' => '✓ Una línea — lista para verificar',
         'varias' => '⚠ Varias candidatas — elegir una',
+        'compartida' => '⚠ Línea compartida con otro recibo',
         'coincide' => '✔ Coincide con la boleta',
         'sin_linea' => '✗ No hay línea en el banco con ese monto',
         'falta_importar' => '✗ Falta importar',
@@ -148,7 +149,11 @@ class ConciliacionView {
         if (empty($candidatos)) {
             return !empty($r['importado']) ? 'sin_linea' : 'falta_importar';
         }
-        $codigos = [count($candidatos) === 1 ? 'una' : 'varias'];
+        $compartida = !empty(array_filter($candidatos, fn($c) => !empty($c['compartida_con'])));
+        $codigos = [count($candidatos) === 1 && !$compartida ? 'una' : 'varias'];
+        if ($compartida) {
+            $codigos[] = 'compartida';
+        }
         $boleta = ltrim((string)$r['nodeposito'], '0');
         foreach ($candidatos as $c) {
             if ($boleta !== '' && ltrim((string)$c['referencia'], '0') === $boleta) {
@@ -413,14 +418,23 @@ class ConciliacionView {
                                             <span class="pill falta" title="Un recibo no puede pagarse con un depósito posterior a su emisión">✗ Fecha de depósito posterior al recibo</span>
                                             <div class="numeros">Corrige la fecha de depósito del recibo para poder conciliarlo.</div>
                                         <?php elseif (empty($candidatos)): ?>
-                                            <?php if (!empty($r['importado'])): ?>
+                                            <?php if (!empty($r['reservadas'])): ?>
+                                                <span class="pill falta" title="La única línea del banco con este monto tiene como referencia la boleta de otro recibo pendiente, así que se le dejó a ese recibo. Revisa la imagen y el No. de boleta de este recibo; si es otra transferencia, búscala con la vinculación manual.">✗ La línea con ese monto es de otro recibo</span>
+                                                <?php foreach ($r['reservadas'] as $res): ?>
+                                                    <div class="numeros">ref <?= htmlspecialchars((string)$res['referencia']) ?> coincide con la boleta del recibo #<?= (int)$res['recibo'] ?> — boleta de este recibo: <?= htmlspecialchars((string)$r['nodeposito']) ?></div>
+                                                <?php endforeach; ?>
+                                            <?php elseif (!empty($r['importado'])): ?>
                                                 <span class="pill falta" title="El estado de cuenta ya cubre esta fecha, pero no hay un crédito libre con este monto: puede ser una transferencia que cubre varios recibos, un monto o banco mal digitado, o una línea ya usada por otro recibo. Búscalo con la vinculación manual.">✗ No hay línea en el banco con ese monto</span>
                                             <?php else: ?>
                                                 <span class="pill falta" title="El estado de cuenta del banco todavía no llega a esta fecha">✗ Falta importar</span>
                                             <?php endif; ?>
                                         <?php elseif (count($candidatos) === 1): ?>
                                             <?php $c = $candidatos[0]; ?>
-                                            <span class="pill ok">✓</span>
+                                            <?php if (!empty($c['compartida_con'])): ?>
+                                                <span class="pill falta" title="Esta misma línea también es la candidata de otro recibo pendiente y ninguno (o más de uno) tiene su referencia como No. de boleta. Solo puede pagar uno: revisa las imágenes antes de verificar.">⚠ también es candidata del recibo <?= implode(', ', array_map(fn($n) => '#' . $n, $c['compartida_con'])) ?></span>
+                                            <?php else: ?>
+                                                <span class="pill ok">✓</span>
+                                            <?php endif; ?>
                                             <?php if (ltrim((string)$c['referencia'], '0') !== '' && ltrim((string)$c['referencia'], '0') === ltrim((string)$r['nodeposito'], '0')): ?>
                                                 <span class="pill ok" title="La referencia del banco es igual al No. de boleta del recibo">✔ coincide con boleta</span>
                                             <?php endif; ?>
@@ -453,6 +467,7 @@ class ConciliacionView {
                                                         <?= $c['referencia'] ? '· ref ' . htmlspecialchars($c['referencia']) : '' ?>
                                                         <?= $c['descripcion'] ? '· ' . htmlspecialchars($c['descripcion']) : '' ?>
                                                         · Q <?= number_format((float)$c['monto'], 2) ?>
+                                                        <?= !empty($c['compartida_con']) ? '· ⚠ también candidata de ' . implode(', ', array_map(fn($n) => '#' . $n, $c['compartida_con'])) : '' ?>
                                                     </option>
                                                 <?php endforeach; ?>
                                             </select>
