@@ -120,25 +120,25 @@ class ConciliacionView {
                - Pestaña de un banco (tonos vivos de marca): BANTRAB créditos
                  cian / débitos fucsia-magenta; BANRURAL créditos verde /
                  débitos naranja.
-               - "Todos": BANTRAB fucsia vs. BANRURAL verde (cian vs. verde y
-                 amarillo vs. verde no pasan: casi iguales / poco contraste).
+               - "Todos": los mismos colores — gráfica de créditos BANTRAB
+                 cian vs. BANRURAL verde; de débitos BANTRAB fucsia vs.
+                 BANRURAL naranja (ambos pares también pasan).
                - --viz-credito/--viz-debito (azul/rojo): solo para una cuenta
                  que no sea BANTRAB ni BANRURAL. */
             :root {
                 --viz-credito: #257de0; --viz-debito: #ec4647;
-                --viz-banco-1: #d6249f; --viz-banco-2: #2e9e3e;
                 --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
                 --viz-banrural-credito: #008a3e; --viz-banrural-debito: #f7941d;
             }
             @media (prefers-color-scheme: dark) {
                 :root:not([data-theme="light"]) {
-                    --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e04cb0; --viz-banco-2: #3fb24f;
+                    --viz-credito: #338ced; --viz-debito: #eb6263;
                     --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
                     --viz-banrural-credito: #007a36; --viz-banrural-debito: #e4801c;
                 }
             }
             :root[data-theme="dark"] {
-                --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e04cb0; --viz-banco-2: #3fb24f;
+                --viz-credito: #338ced; --viz-debito: #eb6263;
                 --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
                 --viz-banrural-credito: #007a36; --viz-banrural-debito: #e4801c;
             }
@@ -1184,10 +1184,10 @@ class ConciliacionView {
             <?php
                 // Meses del rango (todas las cuentas traen los mismos).
                 $mesesGrafica = array_keys(reset($totalesMensuales));
-                // Color fijo por banco (no por orden), para que no cambie si
-                // algún día se agrega o reordena una cuenta.
-                $coloresBanco = ['BANTRAB' => 'var(--viz-banco-1)', 'BANRURAL' => 'var(--viz-banco-2)'];
-                // Pestaña de un banco: créditos/débitos con los colores de su marca.
+                // Color fijo por banco y tipo (no por orden), el mismo en la
+                // pestaña del banco y en "Todos": en "Todos" la gráfica de
+                // créditos usa el color de créditos de cada banco y la de
+                // débitos el de débitos.
                 $coloresTipo = [
                     'BANTRAB' => ['credito' => 'var(--viz-bantrab-credito)', 'debito' => 'var(--viz-bantrab-debito)'],
                     'BANRURAL' => ['credito' => 'var(--viz-banrural-credito)', 'debito' => 'var(--viz-banrural-debito)'],
@@ -1201,7 +1201,7 @@ class ConciliacionView {
                         foreach ($totalesMensuales as $numCuenta => $porMes) {
                             $series[] = [
                                 'nombre' => DepositosModel::bancoDeCuenta((string)$numCuenta) ?? (string)$numCuenta,
-                                'color' => $coloresBanco[DepositosModel::bancoDeCuenta((string)$numCuenta) ?? ''] ?? 'var(--sin-datos)',
+                                'color' => $coloresTipo[DepositosModel::bancoDeCuenta((string)$numCuenta) ?? ''][$tipoG] ?? 'var(--sin-datos)',
                                 'valores' => array_map(fn($t) => (float)$t[$tipoG], $porMes),
                             ];
                         }
