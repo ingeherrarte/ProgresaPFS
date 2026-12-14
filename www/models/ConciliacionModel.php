@@ -686,6 +686,52 @@ class ConciliacionModel {
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    // Créditos y débitos por mes y por cuenta dentro del rango de fechas de
+    // "Movimientos del banco" — base de su gráfica. Devuelve
+    // [cuenta => ['Y-m' => ['credito' => x, 'debito' => y]]] con TODOS los
+    // meses del rango (0.0 donde no haya líneas) para que la vista no tenga
+    // que rellenar huecos. Mismo criterio que los totales de Comparativo:
+    // `excluido = 0` (una línea marcada como error del banco no cuenta).
+    public static function totalesMensualesPorCuenta(PDO $db, string $desde, string $hasta, ?string $cuenta): array {
+        $condiciones = ["fecha BETWEEN ? AND ?", "excluido = 0"];
+        $params = [$desde, $hasta];
+        if ($cuenta !== null) {
+            $condiciones[] = "cuenta = ?";
+            $params[] = $cuenta;
+        }
+        $stmt = $db->prepare(
+            "SELECT cuenta, DATE_FORMAT(fecha, '%Y-%m') AS mes, tipo, SUM(monto) AS total
+             FROM estados_cuenta
+             WHERE " . implode(' AND ', $condiciones) . "
+             GROUP BY cuenta, mes, tipo"
+        );
+        $stmt->execute($params);
+
+        $meses = [];
+        $m = new DateTime(substr($desde, 0, 7) . '-01');
+        $fin = new DateTime(substr($hasta, 0, 7) . '-01');
+        while ($m <= $fin) {
+            $meses[$m->format('Y-m')] = ['credito' => 0.0, 'debito' => 0.0];
+            $m->modify('+1 month');
+        }
+
+        $resultado = [];
+        $cuentas = $cuenta !== null ? [$cuenta] : array_map('strval', array_keys(DepositosModel::cuentas()));
+        foreach ($cuentas as $c) {
+            $resultado[$c] = $meses;
+        }
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $fila) {
+            $c = (string)$fila['cuenta'];
+            if (!isset($resultado[$c])) {
+                $resultado[$c] = $meses;
+            }
+            if (isset($resultado[$c][$fila['mes']][$fila['tipo']])) {
+                $resultado[$c][$fila['mes']][$fila['tipo']] = (float)$fila['total'];
+            }
+        }
+        return $resultado;
+    }
+
     // Totales de créditos y débitos por mes de un año, para UNA cuenta
     // bancaria — base de "Comparativo Mensual" (créditos vs. depósitos del
     // sistema) y de "Gastos" (débitos, sin comparar contra nada). Siempre

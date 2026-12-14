@@ -1066,7 +1066,7 @@ class ConciliacionView {
     // Navegador libre de todo lo importado: responde "¿esta transferencia
     // ya está en el sistema?" sin depender de preguntarle a alguien que
     // revise la base de datos a mano.
-    public static function mostrarMovimientos(array $movimientos, string $desde, string $hasta, ?string $cuenta, string $texto, ?string $tipo = null, string $msg = ''): void {
+    public static function mostrarMovimientos(array $movimientos, string $desde, string $hasta, ?string $cuenta, string $texto, ?string $tipo = null, string $msg = '', array $totalesMensuales = []): void {
         ?>
         <!DOCTYPE html>
         <html lang="es">
@@ -1147,6 +1147,57 @@ class ConciliacionView {
                     </a>
                 <?php endforeach; ?>
             </div>
+
+            <?php if (!empty($totalesMensuales)): ?>
+            <div class="card">
+                <h2>Créditos y débitos por mes</h2>
+                <p style="font-size:12px;color:var(--sin-datos);margin-top:-6px;margin-bottom:10px;">
+                    Del <?= date('d/m/Y', strtotime($desde)) ?> al <?= date('d/m/Y', strtotime($hasta)) ?>, por cuenta bancaria.
+                    Usa solo el rango de fechas (no la búsqueda de texto ni el tipo) y no cuenta las líneas excluidas.
+                </p>
+                <div style="display:flex;gap:16px;font-size:12px;margin-bottom:8px;">
+                    <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--estado-ok-texto);margin-right:5px;"></span>Créditos</span>
+                    <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--estado-falta-texto);margin-right:5px;"></span>Débitos</span>
+                </div>
+                <?php $idxGrafica = 0; ?>
+                <?php foreach ($totalesMensuales as $numCuenta => $porMes): ?>
+                    <?php
+                        $numCuenta = (string)$numCuenta;
+                        $banco = DepositosModel::bancoDeCuenta($numCuenta) ?? $numCuenta;
+                        $totCred = array_sum(array_column($porMes, 'credito'));
+                        $totDeb = array_sum(array_column($porMes, 'debito'));
+                        $idTabla = 'tablaMensual' . $idxGrafica++;
+                    ?>
+                    <h3 style="font-size:14px;margin:16px 0 4px;">
+                        <?= htmlspecialchars($banco) ?> <span style="font-weight:normal;color:var(--sin-datos);">· cuenta <?= htmlspecialchars($numCuenta) ?></span>
+                    </h3>
+                    <div style="font-size:12px;color:var(--texto-muted);margin-bottom:6px;">
+                        Créditos <b style="color:var(--estado-ok-texto);">Q <?= number_format($totCred, 2) ?></b>
+                        · Débitos <b style="color:var(--estado-falta-texto);">Q <?= number_format($totDeb, 2) ?></b>
+                        · Neto <b>Q <?= number_format($totCred - $totDeb, 2) ?></b>
+                    </div>
+                    <?php if ($totCred == 0 && $totDeb == 0): ?>
+                        <p class="sin-datos">Sin movimientos importados en este rango.</p>
+                    <?php else: ?>
+                        <?= self::graficaCreditosDebitos($porMes, $banco) ?>
+                        <button type="button" class="tabla-toggle" onclick="document.getElementById('<?= $idTabla ?>').hidden = !document.getElementById('<?= $idTabla ?>').hidden">Ver tabla de datos</button>
+                        <table class="datos" id="<?= $idTabla ?>" hidden style="margin-top:10px;">
+                            <thead><tr><th>Mes</th><th>Créditos</th><th>Débitos</th><th>Neto</th></tr></thead>
+                            <tbody>
+                                <?php foreach ($porMes as $mes => $t): ?>
+                                    <tr>
+                                        <td><?= htmlspecialchars(self::mesCorto($mes)) ?></td>
+                                        <td class="num">Q <?= number_format($t['credito'], 2) ?></td>
+                                        <td class="num">Q <?= number_format($t['debito'], 2) ?></td>
+                                        <td class="num">Q <?= number_format($t['credito'] - $t['debito'], 2) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
 
             <div class="card">
                 <h2>Resultados (<?= count($movimientos) ?><?= count($movimientos) === 300 ? '+, mostrando los primeros 300' : '' ?>)</h2>
@@ -1245,10 +1296,105 @@ class ConciliacionView {
                     </div>
                 <?php endif; ?>
             </div>
+            <div class="viz-tooltip" id="vizTooltip"></div>
+            <script>
+                (function () {
+                    const tooltip = document.getElementById('vizTooltip');
+                    function mostrar(ev, texto) {
+                        tooltip.textContent = texto;
+                        tooltip.style.display = 'block';
+                        const x = ev.clientX ?? ev.target.getBoundingClientRect().right;
+                        const y = ev.clientY ?? ev.target.getBoundingClientRect().top;
+                        tooltip.style.left = Math.min(x + 14, window.innerWidth - 250) + 'px';
+                        tooltip.style.top = Math.max(y - 10, 10) + 'px';
+                    }
+                    function ocultar() { tooltip.style.display = 'none'; }
+                    document.querySelectorAll('.viz-mark').forEach(el => {
+                        const texto = el.getAttribute('data-tooltip');
+                        el.addEventListener('pointermove', ev => mostrar(ev, texto));
+                        el.addEventListener('pointerleave', ocultar);
+                        el.addEventListener('focus', ev => mostrar(ev, texto));
+                        el.addEventListener('blur', ocultar);
+                    });
+                })();
+            </script>
             <?php Tema::script(); ?>
         </body>
         </html>
         <?php
+    }
+
+    // "2026-11" -> "Nov 2026" (en español, sin depender del locale de PHP).
+    private static function mesCorto(string $mes): string {
+        [$anio, $m] = explode('-', $mes);
+        return substr(self::$meses[(int)$m], 0, 3) . ' ' . $anio;
+    }
+
+    // Barras agrupadas créditos/débitos por mes de UNA cuenta (Movimientos
+    // del banco). Mismo patrón de marca que graficaTendenciaSinMarcar:
+    // SVG del lado del servidor, colores del tema, tooltip por barra.
+    // Verde = créditos (mismo que "Marcada"), ámbar = débitos.
+    private static function graficaCreditosDebitos(array $porMes, string $banco): string {
+        $ancho = 760; $alto = 220;
+        $margenIzq = 58; $margenDer = 16; $margenArriba = 16; $margenAbajo = 30;
+        $anchoPlot = $ancho - $margenIzq - $margenDer;
+        $altoPlot = $alto - $margenArriba - $margenAbajo;
+
+        $n = count($porMes);
+        if ($n === 0) {
+            return '';
+        }
+        $max = 0.0;
+        foreach ($porMes as $t) {
+            $max = max($max, $t['credito'], $t['debito']);
+        }
+        $max = $max > 0 ? $max * 1.15 : 100;
+
+        $anchoBanda = $anchoPlot / $n;
+        $anchoBarra = min(28, $anchoBanda * 0.32);
+        $separacion = 2;
+        // Con muchos meses las etiquetas se enciman: se muestra 1 de cada N.
+        $pasoEtiqueta = max(1, (int)ceil($n / 12));
+
+        $svg = '<svg viewBox="0 0 ' . $ancho . ' ' . $alto . '" role="img" aria-label="Créditos y débitos por mes, ' . htmlspecialchars($banco) . '" style="width:100%;height:auto;font-family:inherit;">';
+        $svg .= '<rect x="0" y="0" width="' . $ancho . '" height="' . $alto . '" fill="var(--bg-tarjeta)"/>';
+
+        for ($i = 0; $i <= 3; $i++) {
+            $y = $margenArriba + $altoPlot - ($altoPlot * $i / 3);
+            $valor = $max * $i / 3;
+            $svg .= '<line x1="' . $margenIzq . '" y1="' . round($y, 1) . '" x2="' . ($ancho - $margenDer) . '" y2="' . round($y, 1) . '" stroke="var(--tabla-borde)" stroke-width="1"/>';
+            $etiqueta = $valor >= 1000000 ? 'Q' . number_format($valor / 1000000, 1) . 'M'
+                : ($valor >= 1000 ? 'Q' . number_format($valor / 1000, 1) . 'K' : 'Q' . number_format($valor, 0));
+            $svg .= '<text x="' . ($margenIzq - 8) . '" y="' . round($y + 3, 1) . '" text-anchor="end" font-size="10.5" fill="var(--sin-datos)">' . $etiqueta . '</text>';
+        }
+
+        $idx = 0;
+        foreach ($porMes as $mes => $t) {
+            $xCentro = $margenIzq + $anchoBanda * $idx + $anchoBanda / 2;
+            $mesTexto = self::mesCorto($mes);
+            $series = [
+                ['valor' => (float)$t['credito'], 'x' => $xCentro - $separacion / 2 - $anchoBarra, 'color' => 'var(--estado-ok-texto)', 'nombre' => 'Créditos'],
+                ['valor' => (float)$t['debito'], 'x' => $xCentro + $separacion / 2, 'color' => 'var(--estado-falta-texto)', 'nombre' => 'Débitos'],
+            ];
+            foreach ($series as $s) {
+                if ($s['valor'] <= 0) {
+                    continue;
+                }
+                $altoBarra = ($s['valor'] / $max) * $altoPlot;
+                $y = $margenArriba + $altoPlot - $altoBarra;
+                $r = min(3, $anchoBarra / 2);
+                $rx = $altoBarra >= $r * 2 ? round($r, 1) : 0;
+                $titulo = $banco . ' · ' . $mesTexto . ' · ' . $s['nombre'] . ': Q' . number_format($s['valor'], 2);
+                $svg .= '<rect x="' . round($s['x'], 1) . '" y="' . round($y, 1) . '" width="' . round($anchoBarra, 1) . '" height="' . round(max(1, $altoBarra), 1) . '" rx="' . $rx . '" fill="' . $s['color'] . '" class="viz-mark" tabindex="0" data-tooltip="' . htmlspecialchars($titulo) . '"><title>' . htmlspecialchars($titulo) . '</title></rect>';
+            }
+            if ($idx % $pasoEtiqueta === 0) {
+                $svg .= '<text x="' . round($xCentro, 1) . '" y="' . ($alto - 10) . '" text-anchor="middle" font-size="10.5" fill="var(--sin-datos)">' . htmlspecialchars($mesTexto) . '</text>';
+            }
+            $idx++;
+        }
+
+        $svg .= '</svg>';
+        return $svg;
     }
 
     private static function enlaceDesvincular(int $numero): string {

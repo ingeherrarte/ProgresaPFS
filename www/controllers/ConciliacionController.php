@@ -1003,8 +1003,9 @@ class ConciliacionController {
 
         $db = Conexion::conectar();
         $movimientos = ConciliacionModel::buscarMovimientos($db, $cuenta, $desde, $hasta, $texto, $tipo);
+        $totalesMensuales = ConciliacionModel::totalesMensualesPorCuenta($db, $desde, $hasta, $cuenta);
         $msg = trim($_GET['msg'] ?? '');
-        ConciliacionView::mostrarMovimientos($movimientos, $desde, $hasta, $cuenta, $texto, $tipo, $msg);
+        ConciliacionView::mostrarMovimientos($movimientos, $desde, $hasta, $cuenta, $texto, $tipo, $msg, $totalesMensuales);
     }
 
     // Excluir una línea (ej. un crédito que el banco aplicó por error y
