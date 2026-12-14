@@ -686,6 +686,22 @@ class ConciliacionModel {
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    // Última vez que se importó un estado de cuenta (de una cuenta o de
+    // todas) — el "Actualizado: dd/mm/aaaa hh:mm" de la gráfica de
+    // Movimientos del banco. null si todavía no hay nada importado.
+    public static function ultimaImportacion(PDO $db, ?string $cuenta): ?string {
+        $sql = "SELECT MAX(importado_en) FROM estados_cuenta";
+        $params = [];
+        if ($cuenta !== null) {
+            $sql .= " WHERE cuenta = ?";
+            $params[] = $cuenta;
+        }
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $valor = $stmt->fetchColumn();
+        return $valor ?: null;
+    }
+
     // Créditos y débitos por mes y por cuenta dentro del rango de fechas de
     // "Movimientos del banco" — base de su gráfica. Devuelve
     // [cuenta => ['Y-m' => ['credito' => x, 'debito' => y]]] con TODOS los

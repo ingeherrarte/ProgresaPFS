@@ -142,6 +142,19 @@ class ConciliacionView {
                 --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
                 --viz-banrural-credito: #007a36; --viz-banrural-debito: #e4801c;
             }
+            .viz-tooltip { white-space: pre-line; max-width: 280px; }
+            :root { --viz-neto-pos: #2e7d32; --viz-neto-neg: #c62828; }
+            @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --viz-neto-pos: #81c995; --viz-neto-neg: #f28b82; } }
+            :root[data-theme="dark"] { --viz-neto-pos: #81c995; --viz-neto-neg: #f28b82; }
+            .viz-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 10px 0 14px; }
+            .viz-kpi { background: var(--fila-alterna); border-radius: 8px; padding: 12px 16px; }
+            .viz-kpi .etq { font-size: 12px; color: var(--texto-muted); margin-bottom: 4px; }
+            .viz-kpi .val { font-size: 20px; font-weight: 600; color: var(--texto); font-variant-numeric: tabular-nums; }
+            /* Menos de 768px: la gráfica conserva su ancho y se desplaza
+               horizontalmente en vez de encogerse hasta no leerse. */
+            .viz-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            @media (max-width: 767px) { .viz-scroll svg { min-width: 680px; } }
+            .viz-acciones { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
             .viz-leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--texto-muted); margin: 4px 0 6px; }
             .viz-leyenda .muestra { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
         </style>
@@ -1098,7 +1111,7 @@ class ConciliacionView {
     // Navegador libre de todo lo importado: responde "¿esta transferencia
     // ya está en el sistema?" sin depender de preguntarle a alguien que
     // revise la base de datos a mano.
-    public static function mostrarMovimientos(array $movimientos, string $desde, string $hasta, ?string $cuenta, string $texto, ?string $tipo = null, string $msg = '', array $totalesMensuales = []): void {
+    public static function mostrarMovimientos(array $movimientos, string $desde, string $hasta, ?string $cuenta, string $texto, ?string $tipo = null, string $msg = '', array $totalesMensuales = [], ?string $actualizado = null): void {
         ?>
         <!DOCTYPE html>
         <html lang="es">
@@ -1185,38 +1198,39 @@ class ConciliacionView {
                 // Meses del rango (todas las cuentas traen los mismos).
                 $mesesGrafica = array_keys(reset($totalesMensuales));
                 // Color fijo por banco y tipo (no por orden), el mismo en la
-                // pestaña del banco y en "Todos": en "Todos" la gráfica de
-                // créditos usa el color de créditos de cada banco y la de
-                // débitos el de débitos.
+                // pestaña del banco y en "Todos".
                 $coloresTipo = [
                     'BANTRAB' => ['credito' => 'var(--viz-bantrab-credito)', 'debito' => 'var(--viz-bantrab-debito)'],
                     'BANRURAL' => ['credito' => 'var(--viz-banrural-credito)', 'debito' => 'var(--viz-banrural-debito)'],
                 ];
+                // Fecha de corte: el mes que la contiene se marca como parcial
+                // ("al dd/mm") si el corte no es su último día.
+                $corte = min($hasta, date('Y-m-d'));
+                $anios = array_unique(array_map(fn($m) => substr($m, 0, 4), $mesesGrafica));
+                $textoAnios = count($anios) === 1 ? reset($anios) : reset($anios) . '–' . end($anios);
                 $graficas = [];
                 if ($cuenta === null) {
-                    // "Todos": UNA gráfica de columnas apiladas — por mes, una
-                    // columna de créditos y otra de débitos, cada una con
-                    // BANRURAL abajo y BANTRAB encima (la altura total = los
-                    // dos bancos juntos). Mismos colores que la pestaña de
-                    // cada banco.
-                    $cuentasOrden = array_keys($totalesMensuales);
+                    // "Todos": UNA gráfica de columnas apiladas — por mes una
+                    // columna de créditos y otra de débitos, BANRURAL abajo y
+                    // BANTRAB encima, siempre en ese orden.
+                    $cuentasOrden = array_map('strval', array_keys($totalesMensuales));
                     usort($cuentasOrden, fn($a, $b) =>
-                        (DepositosModel::bancoDeCuenta((string)$a) === 'BANRURAL' ? 0 : 1)
-                        <=> (DepositosModel::bancoDeCuenta((string)$b) === 'BANRURAL' ? 0 : 1));
-                    $series = [];
-                    foreach (['credito' => 'Créditos', 'debito' => 'Débitos'] as $tipoG => $tituloG) {
-                        foreach ($cuentasOrden as $numCuenta) {
-                            $banco = DepositosModel::bancoDeCuenta((string)$numCuenta) ?? (string)$numCuenta;
-                            $series[] = [
-                                'nombre' => $tituloG . ' ' . $banco,
-                                'banco' => $banco,
-                                'columna' => $tipoG,
-                                'color' => $coloresTipo[$banco][$tipoG] ?? 'var(--sin-datos)',
-                                'valores' => array_map(fn($t) => (float)$t[$tipoG], $totalesMensuales[$numCuenta]),
-                            ];
-                        }
+                        (DepositosModel::bancoDeCuenta($a) === 'BANRURAL' ? 0 : 1) <=> (DepositosModel::bancoDeCuenta($b) === 'BANRURAL' ? 0 : 1));
+                    $bancosTodos = [];
+                    foreach ($cuentasOrden as $numCuenta) {
+                        $banco = DepositosModel::bancoDeCuenta($numCuenta) ?? $numCuenta;
+                        $bancosTodos[] = [
+                            'banco' => $banco,
+                            'cuenta' => $numCuenta,
+                            'colores' => $coloresTipo[$banco] ?? ['credito' => 'var(--viz-credito)', 'debito' => 'var(--viz-debito)'],
+                            'porMes' => $totalesMensuales[$numCuenta],
+                        ];
                     }
-                    $graficas[] = ['titulo' => 'Créditos y débitos por mes — BANRURAL + BANTRAB', 'apilada' => true, 'series' => $series];
+                    $totalCreditos = 0.0; $totalDebitos = 0.0;
+                    foreach ($bancosTodos as $b) {
+                        $totalCreditos += array_sum(array_column($b['porMes'], 'credito'));
+                        $totalDebitos += array_sum(array_column($b['porMes'], 'debito'));
+                    }
                 } else {
                     // Pestaña de un banco: créditos vs. débitos de esa cuenta.
                     foreach ($totalesMensuales as $numCuenta => $porMes) {
@@ -1229,11 +1243,71 @@ class ConciliacionView {
                 }
             ?>
             <div class="card">
-                <h2>Créditos y débitos por mes</h2>
-                <p style="font-size:12px;color:var(--sin-datos);margin-top:-6px;margin-bottom:10px;">
-                    Del <?= date('d/m/Y', strtotime($desde)) ?> al <?= date('d/m/Y', strtotime($hasta)) ?>.
-                    Usa solo el rango de fechas (no la búsqueda de texto ni el tipo) y no cuenta las líneas excluidas.
-                </p>
+                <?php if ($cuenta === null): ?>
+                    <h2>Créditos vs. débitos por mes · <?= htmlspecialchars($textoAnios) ?></h2>
+                    <p style="font-size:12px;color:var(--texto-muted);margin-top:-6px;margin-bottom:6px;">
+                        Cuentas: <?= htmlspecialchars(implode(' · ', array_map(fn($b) => $b['banco'] . ' ' . $b['cuenta'], $bancosTodos))) ?>
+                        · Quetzales (Q)
+                        · Actualizado: <?= $actualizado ? date('d/m/Y H:i', strtotime($actualizado)) : 'sin importaciones' ?>
+                    </p>
+                    <p style="font-size:12px;color:var(--sin-datos);margin:0 0 4px;">
+                        Del <?= date('d/m/Y', strtotime($desde)) ?> al <?= date('d/m/Y', strtotime($hasta)) ?>. Usa solo el rango de fechas
+                        (no la búsqueda de texto ni el tipo) y no cuenta las líneas excluidas. Clic en una barra: ver esos movimientos.
+                    </p>
+                    <?php $netoTotal = $totalCreditos - $totalDebitos; ?>
+                    <div class="viz-kpis">
+                        <div class="viz-kpi"><div class="etq">Total créditos</div><div class="val"><?= self::q($totalCreditos) ?></div></div>
+                        <div class="viz-kpi"><div class="etq">Total débitos</div><div class="val"><?= self::q($totalDebitos) ?></div></div>
+                        <div class="viz-kpi"><div class="etq">Neto del período (Cr − Db)</div>
+                            <div class="val" style="color:<?= $netoTotal >= 0 ? 'var(--viz-neto-pos)' : 'var(--viz-neto-neg)' ?>;"><?= self::qConSigno($netoTotal) ?></div></div>
+                    </div>
+                    <div class="viz-leyenda" style="flex-direction:column;gap:4px;">
+                        <?php foreach ($bancosTodos as $b): ?>
+                            <span><b style="color:var(--texto);display:inline-block;min-width:78px;"><?= htmlspecialchars($b['banco']) ?>:</b>
+                                <span class="muestra" style="background:<?= $b['colores']['credito'] ?>;"></span>Créditos
+                                <span class="muestra" style="background:<?= $b['colores']['debito'] ?>;margin-left:12px;"></span>Débitos</span>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php if ($totalCreditos == 0 && $totalDebitos == 0): ?>
+                        <p class="sin-datos">Sin movimientos importados en este rango.</p>
+                    <?php else: ?>
+                        <div class="viz-scroll"><?= self::graficaColumnasApiladas($mesesGrafica, $bancosTodos, $corte, count($anios) === 1) ?></div>
+                        <div class="viz-acciones">
+                            <button type="button" class="tabla-toggle" onclick="document.getElementById('tablaMensualTodos').hidden = !document.getElementById('tablaMensualTodos').hidden">Ver tabla de datos</button>
+                            <button type="button" class="tabla-toggle" onclick="exportarTablaCSV('tablaMensualTodos', 'creditos-debitos-<?= htmlspecialchars($textoAnios) ?>.csv')">Exportar CSV</button>
+                        </div>
+                        <div class="tabla-scroll">
+                        <table class="datos" id="tablaMensualTodos" hidden style="margin-top:10px;">
+                            <thead><tr><th>Mes</th>
+                                <?php foreach ($bancosTodos as $b): ?><th>Créditos <?= htmlspecialchars($b['banco']) ?></th><?php endforeach; ?>
+                                <th>Total créditos</th>
+                                <?php foreach ($bancosTodos as $b): ?><th>Débitos <?= htmlspecialchars($b['banco']) ?></th><?php endforeach; ?>
+                                <th>Total débitos</th><th>Neto</th>
+                            </tr></thead>
+                            <tbody>
+                                <?php foreach ($mesesGrafica as $mes): ?>
+                                    <?php $cr = 0.0; $db_ = 0.0; foreach ($bancosTodos as $b) { $cr += $b['porMes'][$mes]['credito']; $db_ += $b['porMes'][$mes]['debito']; } ?>
+                                    <tr>
+                                        <td><?= htmlspecialchars(self::mesCorto($mes)) ?><?= self::esMesParcial($mes, $corte) ? ' (al ' . date('d/m', strtotime($corte)) . ')' : '' ?></td>
+                                        <?php foreach ($bancosTodos as $b): ?><td class="num"><?= self::q($b['porMes'][$mes]['credito']) ?></td><?php endforeach; ?>
+                                        <td class="num"><b><?= self::q($cr) ?></b></td>
+                                        <?php foreach ($bancosTodos as $b): ?><td class="num"><?= self::q($b['porMes'][$mes]['debito']) ?></td><?php endforeach; ?>
+                                        <td class="num"><b><?= self::q($db_) ?></b></td>
+                                        <td class="num" style="color:<?= $cr - $db_ >= 0 ? 'var(--viz-neto-pos)' : 'var(--viz-neto-neg)' ?>;"><?= self::qConSigno($cr - $db_) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                        </div>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <h2>Créditos y débitos por mes</h2>
+                    <p style="font-size:12px;color:var(--sin-datos);margin-top:-6px;margin-bottom:10px;">
+                        Del <?= date('d/m/Y', strtotime($desde)) ?> al <?= date('d/m/Y', strtotime($hasta)) ?>.
+                        Usa solo el rango de fechas (no la búsqueda de texto ni el tipo) y no cuenta las líneas excluidas.
+                        <?php if ($actualizado): ?>Actualizado: <?= date('d/m/Y H:i', strtotime($actualizado)) ?>.<?php endif; ?>
+                    </p>
+                <?php endif; ?>
                 <?php foreach ($graficas as $gi => $g): ?>
                     <?php $idTabla = 'tablaMensual' . $gi; $hayDatos = false; ?>
                     <h3 style="font-size:14px;margin:18px 0 4px;"><?= htmlspecialchars($g['titulo']) ?></h3>
@@ -1242,23 +1316,18 @@ class ConciliacionView {
                             <?php $tot = array_sum($serie['valores']); $hayDatos = $hayDatos || $tot > 0; ?>
                             <span><span class="muestra" style="background:<?= $serie['color'] ?>;"></span><?= htmlspecialchars($serie['nombre']) ?>: <b style="color:var(--texto);">Q <?= number_format($tot, 2) ?></b></span>
                         <?php endforeach; ?>
-                        <?php if ($cuenta !== null && count($g['series']) === 2): ?>
+                        <?php if (count($g['series']) === 2): ?>
                             <span>Neto: <b style="color:var(--texto);">Q <?= number_format(array_sum($g['series'][0]['valores']) - array_sum($g['series'][1]['valores']), 2) ?></b></span>
                         <?php endif; ?>
                     </div>
                     <?php if (!$hayDatos): ?>
                         <p class="sin-datos">Sin movimientos importados en este rango.</p>
                     <?php else: ?>
-                        <?php if (!empty($g['apilada'])): ?>
-                            <?= self::graficaColumnasApiladas($mesesGrafica, $g['series'], $g['titulo']) ?>
-                        <?php else: ?>
-                            <?= self::graficaBarrasAgrupadas($mesesGrafica, $g['series'], $g['titulo']) ?>
-                        <?php endif; ?>
+                        <div class="viz-scroll"><?= self::graficaBarrasAgrupadas($mesesGrafica, $g['series'], $g['titulo']) ?></div>
                         <button type="button" class="tabla-toggle" onclick="document.getElementById('<?= $idTabla ?>').hidden = !document.getElementById('<?= $idTabla ?>').hidden">Ver tabla de datos</button>
                         <table class="datos" id="<?= $idTabla ?>" hidden style="margin-top:10px;">
                             <thead><tr><th>Mes</th>
                                 <?php foreach ($g['series'] as $serie): ?><th><?= htmlspecialchars($serie['nombre']) ?></th><?php endforeach; ?>
-                                <?php if (!empty($g['apilada'])): ?><th>Total créditos</th><th>Total débitos</th><?php endif; ?>
                             </tr></thead>
                             <tbody>
                                 <?php foreach ($mesesGrafica as $mes): ?>
@@ -1267,11 +1336,6 @@ class ConciliacionView {
                                         <?php foreach ($g['series'] as $serie): ?>
                                             <td class="num">Q <?= number_format($serie['valores'][$mes] ?? 0, 2) ?></td>
                                         <?php endforeach; ?>
-                                        <?php if (!empty($g['apilada'])): ?>
-                                            <?php foreach (['credito', 'debito'] as $colT): ?>
-                                                <td class="num"><b>Q <?= number_format(array_sum(array_map(fn($se) => $se['columna'] === $colT ? ($se['valores'][$mes] ?? 0) : 0, $g['series'])), 2) ?></b></td>
-                                            <?php endforeach; ?>
-                                        <?php endif; ?>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
@@ -1391,6 +1455,19 @@ class ConciliacionView {
                         tooltip.style.top = Math.max(y - 10, 10) + 'px';
                     }
                     function ocultar() { tooltip.style.display = 'none'; }
+                    // "Exportar CSV": baja la tabla de datos de la gráfica tal
+                    // como se ve (separador coma, comillas dobles, BOM para
+                    // que Excel respete las tildes).
+                    window.exportarTablaCSV = function (idTabla, nombre) {
+                        const filas = [...document.getElementById(idTabla).rows].map(tr =>
+                            [...tr.cells].map(td => '"' + td.textContent.trim().replace(/"/g, '""') + '"').join(','));
+                        const blob = new Blob(['\ufeff' + filas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(blob);
+                        a.download = nombre;
+                        a.click();
+                        URL.revokeObjectURL(a.href);
+                    };
                     document.querySelectorAll('.viz-mark').forEach(el => {
                         const texto = el.getAttribute('data-tooltip');
                         el.addEventListener('pointermove', ev => mostrar(ev, texto));
@@ -1412,98 +1489,158 @@ class ConciliacionView {
         return substr(self::$meses[(int)$m], 0, 3) . ' ' . $anio;
     }
 
+    // "Q 1,234.56" — formato de montos de la gráfica y su tabla.
+    private static function q(float $v): string {
+        return 'Q ' . number_format($v, 2);
+    }
+
+    // "+Q 1,234.56" / "−Q 1,234.56" (signo menos tipográfico).
+    private static function qConSigno(float $v): string {
+        return ($v < 0 ? '−' : '+') . 'Q ' . number_format(abs($v), 2);
+    }
+
+    // Monto corto para ejes y etiquetas: Q50K, Q2.5K, Q1.2M.
+    private static function qCorto(float $v, bool $conSigno = false): string {
+        $signo = $conSigno ? ($v < 0 ? '−' : '+') : ($v < 0 ? '−' : '');
+        $a = abs($v);
+        if ($a >= 1000000) { $t = rtrim(rtrim(number_format($a / 1000000, 1), '0'), '.') . 'M'; }
+        elseif ($a >= 1000) { $t = rtrim(rtrim(number_format($a / 1000, 1), '0'), '.') . 'K'; }
+        else { $t = number_format($a, 0); }
+        return $signo . 'Q' . $t;
+    }
+
+    // Escala "redonda" del eje Y: marcas en múltiplos de 1, 2, 2.5 o 5 ×
+    // 10ⁿ (0, Q50K, Q100K, Q150K…) en vez de dividir dato_mayor × 1.15
+    // en tres (que daba Q55.4K, Q110.8K…). Devuelve [máximo del eje, marcas].
+    private static function escalaRedonda(float $maxDato, int $marcasObjetivo = 4): array {
+        if ($maxDato <= 0) {
+            return [100.0, [0.0, 25.0, 50.0, 75.0, 100.0]];
+        }
+        $crudo = $maxDato / $marcasObjetivo;
+        $magnitud = 10 ** floor(log10($crudo));
+        $paso = 10 * $magnitud;
+        foreach ([1, 2, 2.5, 5, 10] as $m) {
+            if ($m * $magnitud >= $crudo) { $paso = $m * $magnitud; break; }
+        }
+        $tope = ceil($maxDato / $paso) * $paso;
+        $marcas = [];
+        for ($v = 0.0; $v <= $tope + $paso / 1000; $v += $paso) { $marcas[] = $v; }
+        return [$tope, $marcas];
+    }
+
+    // ¿Es el mes de la fecha de corte y el corte no es su último día?
+    private static function esMesParcial(string $mes, string $corte): bool {
+        return substr($corte, 0, 7) === $mes && $corte < date('Y-m-t', strtotime($mes . '-01'));
+    }
+
     // Columnas apiladas por mes ("Todos" en Movimientos del banco): en cada
-    // mes una columna por valor distinto de 'columna' (créditos, débitos),
-    // y dentro de cada columna un segmento por serie, apilados en el orden
-    // recibido (el primero abajo). 2px de separación entre segmentos y
-    // entre columnas; solo el segmento de arriba lleva esquinas redondeadas.
-    // Debajo de cada columna, una etiqueta corta (Cr / Db) si cabe.
-    // $series: [['nombre', 'banco', 'columna' => 'credito'|'debito', 'color', 'valores' => ['Y-m' => float]]]
-    private static function graficaColumnasApiladas(array $meses, array $series, string $titulo): string {
-        $ancho = 760; $alto = 250;
-        $margenIzq = 58; $margenDer = 16; $margenArriba = 16; $margenAbajo = 44;
+    // mes una columna de créditos y otra de débitos; dentro de cada una un
+    // segmento por banco en el orden recibido (BANRURAL abajo, BANTRAB
+    // encima), con 1px del color del fondo entre segmentos. Debajo de cada
+    // mes el neto (Cr − Db) en verde "+" o rojo "−". El mes de la fecha de
+    // corte, si está incompleto, va con menos opacidad y "al dd/mm".
+    // Tooltip por mes (cualquier segmento) con totales, cada banco con
+    // monto y %, y neto. Cada segmento es un enlace a esos movimientos.
+    // $bancos: [['banco', 'cuenta', 'colores' => ['credito','debito'], 'porMes' => ['Y-m' => ['credito','debito']]]]
+    private static function graficaColumnasApiladas(array $meses, array $bancos, string $corte, bool $unSoloAnio): string {
+        $ancho = 760; $alto = 270;
+        $margenIzq = 64; $margenDer = 16; $margenArriba = 22; $margenAbajo = 50;
         $anchoPlot = $ancho - $margenIzq - $margenDer;
         $altoPlot = $alto - $margenArriba - $margenAbajo;
-
-        $columnas = [];
-        foreach ($series as $serie) {
-            $columnas[$serie['columna']][] = $serie;
-        }
-        $nombresColumna = ['credito' => ['Cr', 'créditos'], 'debito' => ['Db', 'débitos']];
         $n = count($meses);
-        $k = count($columnas);
-        if ($n === 0 || $k === 0) {
+        if ($n === 0 || empty($bancos)) {
             return '';
         }
+        $tipos = ['credito' => 'créditos', 'debito' => 'débitos'];
 
-        $max = 0.0;
+        $totales = [];
+        $maxDato = 0.0;
         foreach ($meses as $mes) {
-            foreach ($columnas as $segs) {
-                $max = max($max, array_sum(array_map(fn($se) => (float)($se['valores'][$mes] ?? 0), $segs)));
+            foreach ($tipos as $t => $_) {
+                $totales[$mes][$t] = array_sum(array_map(fn($b) => (float)$b['porMes'][$mes][$t], $bancos));
+                $maxDato = max($maxDato, $totales[$mes][$t]);
             }
         }
-        $max = $max > 0 ? $max * 1.15 : 100;
+        [$tope, $marcas] = self::escalaRedonda($maxDato);
 
         $anchoBanda = $anchoPlot / $n;
-        $separacion = 2;
-        $anchoCol = min(30, ($anchoBanda * 0.7 - $separacion * ($k - 1)) / $k);
-        $anchoGrupo = $anchoCol * $k + $separacion * ($k - 1);
+        $separacion = 2; // entre la columna de créditos y la de débitos
+        $divisor = 1;    // entre segmentos de una misma columna
+        $anchoCol = min(30, ($anchoBanda * 0.7 - $separacion) / 2);
+        $anchoGrupo = $anchoCol * 2 + $separacion;
         $pasoEtiqueta = max(1, (int)ceil($n / 12));
-        $etiquetaCol = $anchoCol >= 12;
+        $base = $margenArriba + $altoPlot;
 
-        $svg = '<svg viewBox="0 0 ' . $ancho . ' ' . $alto . '" role="img" aria-label="' . htmlspecialchars($titulo) . '" style="width:100%;height:auto;font-family:inherit;">';
+        $svg = '<svg viewBox="0 0 ' . $ancho . ' ' . $alto . '" role="img" aria-label="Créditos y débitos por mes, por banco" style="width:100%;height:auto;font-family:inherit;">';
         $svg .= '<rect x="0" y="0" width="' . $ancho . '" height="' . $alto . '" fill="var(--bg-tarjeta)"/>';
 
-        for ($i = 0; $i <= 3; $i++) {
-            $y = $margenArriba + $altoPlot - ($altoPlot * $i / 3);
-            $valor = $max * $i / 3;
+        foreach ($marcas as $v) {
+            $y = $base - ($v / $tope) * $altoPlot;
             $svg .= '<line x1="' . $margenIzq . '" y1="' . round($y, 1) . '" x2="' . ($ancho - $margenDer) . '" y2="' . round($y, 1) . '" stroke="var(--tabla-borde)" stroke-width="1"/>';
-            $etiqueta = $valor >= 1000000 ? 'Q' . number_format($valor / 1000000, 1) . 'M'
-                : ($valor >= 1000 ? 'Q' . number_format($valor / 1000, 1) . 'K' : 'Q' . number_format($valor, 0));
-            $svg .= '<text x="' . ($margenIzq - 8) . '" y="' . round($y + 3, 1) . '" text-anchor="end" font-size="10.5" fill="var(--sin-datos)">' . $etiqueta . '</text>';
+            $svg .= '<text x="' . ($margenIzq - 8) . '" y="' . round($y + 4, 1) . '" text-anchor="end" font-size="12" fill="var(--texto-muted)">' . self::qCorto($v) . '</text>';
         }
 
-        $base = $margenArriba + $altoPlot;
         foreach ($meses as $idx => $mes) {
             $xCentro = $margenIzq + $anchoBanda * $idx + $anchoBanda / 2;
-            $mesTexto = self::mesCorto($mes);
+            $nombreMes = self::$meses[(int)substr($mes, 5, 2)] . ' ' . substr($mes, 0, 4);
+            $parcial = self::esMesParcial($mes, $corte);
+            $cr = $totales[$mes]['credito'];
+            $dbt = $totales[$mes]['debito'];
+            $neto = $cr - $dbt;
+            $primerDia = $mes . '-01';
+            $ultimoDia = min(date('Y-m-t', strtotime($primerDia)), $corte);
+
+            // Tooltip del mes (igual en todos sus segmentos).
+            $tip = $nombreMes . ($parcial ? ' (al ' . date('d/m', strtotime($corte)) . ')' : '');
+            foreach ($tipos as $t => $etq) {
+                $tip .= "\n" . ucfirst($etq) . ': ' . self::q($totales[$mes][$t]);
+                foreach ($bancos as $b) {
+                    $v = (float)$b['porMes'][$mes][$t];
+                    $pct = $totales[$mes][$t] > 0 ? round($v / $totales[$mes][$t] * 100) : 0;
+                    $tip .= "\n   " . $b['banco'] . ': ' . self::q($v) . ' (' . $pct . '%)';
+                }
+            }
+            $tip .= "\nNeto: " . self::qConSigno($neto);
+
+            $svg .= '<g' . ($parcial ? ' opacity="0.5"' : '') . '>';
             $ci = 0;
-            foreach ($columnas as $clave => $segs) {
+            $yTopMes = $base;
+            foreach ($tipos as $t => $etq) {
                 $x = $xCentro - $anchoGrupo / 2 + $ci * ($anchoCol + $separacion);
                 $ci++;
-                $totalCol = array_sum(array_map(fn($se) => (float)($se['valores'][$mes] ?? 0), $segs));
-                // Índice del último segmento con valor: el único que se redondea.
-                $ultimo = -1;
-                foreach ($segs as $si => $se) {
-                    if ((float)($se['valores'][$mes] ?? 0) > 0) { $ultimo = $si; }
-                }
+                $conValor = array_values(array_filter($bancos, fn($b) => (float)$b['porMes'][$mes][$t] > 0));
                 $yActual = $base;
-                foreach ($segs as $si => $se) {
-                    $valor = (float)($se['valores'][$mes] ?? 0);
-                    if ($valor <= 0) {
-                        continue;
-                    }
-                    $altoSeg = ($valor / $max) * $altoPlot;
+                foreach ($conValor as $si => $b) {
+                    $v = (float)$b['porMes'][$mes][$t];
+                    $altoSeg = ($v / $tope) * $altoPlot;
                     $yTop = $yActual - $altoSeg;
-                    // 2px de aire entre segmentos (se recorta del de arriba).
-                    $altoDibujo = $si === array_key_first(array_filter($segs, fn($s2) => (float)($s2['valores'][$mes] ?? 0) > 0)) ? $altoSeg : max(1, $altoSeg - $separacion);
-                    $r = $si === $ultimo ? min(4, $anchoCol / 2, $altoDibujo) : 0;
+                    $altoDibujo = $si === 0 ? $altoSeg : max(1, $altoSeg - $divisor);
+                    $esUltimo = $si === count($conValor) - 1;
+                    $r = $esUltimo ? min(4, $anchoCol / 2, $altoDibujo) : 0;
                     $x0 = round($x, 1); $x1 = round($x + $anchoCol, 1);
                     $y0 = round($yTop, 1); $y1 = round($yTop + $altoDibujo, 1);
                     $d = $r > 0
                         ? "M$x0 $y1 V" . round($y0 + $r, 1) . " Q$x0 $y0 " . round($x0 + $r, 1) . " $y0 H" . round($x1 - $r, 1) . " Q$x1 $y0 $x1 " . round($y0 + $r, 1) . " V$y1 Z"
                         : "M$x0 $y1 V$y0 H$x1 V$y1 Z";
-                    $tip = $mesTexto . ' · ' . $se['nombre'] . ': Q' . number_format($valor, 2)
-                        . ' (total ' . ($nombresColumna[$clave][1] ?? $clave) . ' Q' . number_format($totalCol, 2) . ')';
-                    $svg .= '<path d="' . $d . '" fill="' . $se['color'] . '" class="viz-mark" tabindex="0" data-tooltip="' . htmlspecialchars($tip) . '"><title>' . htmlspecialchars($tip) . '</title></path>';
+                    $url = 'conciliacion.php?' . http_build_query(['action' => 'movimientos', 'cuenta' => $b['cuenta'], 'tipo' => $t, 'desde' => $primerDia, 'hasta' => $ultimoDia]);
+                    $aria = self::$meses[(int)substr($mes, 5, 2)] . ', ' . $etq . ' ' . $b['banco'] . ' ' . self::q($v);
+                    $svg .= '<a href="' . htmlspecialchars($url) . '" aria-label="' . htmlspecialchars($aria) . '">'
+                        . '<path d="' . $d . '" fill="' . $b['colores'][$t] . '" class="viz-mark" style="cursor:pointer;" data-tooltip="' . htmlspecialchars($tip) . '"/></a>';
                     $yActual = $yTop;
                 }
-                if ($etiquetaCol && $n <= 12) {
-                    $svg .= '<text x="' . round($x + $anchoCol / 2, 1) . '" y="' . ($base + 12) . '" text-anchor="middle" font-size="9.5" fill="var(--sin-datos)">' . ($nombresColumna[$clave][0] ?? '') . '</text>';
-                }
+                $yTopMes = min($yTopMes, $yActual);
+            }
+            $svg .= '</g>';
+
+            if ($parcial) {
+                $svg .= '<text x="' . round($xCentro, 1) . '" y="' . round($yTopMes - 6, 1) . '" text-anchor="middle" font-size="11" fill="var(--texto-muted)">al ' . date('d/m', strtotime($corte)) . '</text>';
             }
             if ($idx % $pasoEtiqueta === 0) {
-                $svg .= '<text x="' . round($xCentro, 1) . '" y="' . ($alto - 12) . '" text-anchor="middle" font-size="10.5" fill="var(--sin-datos)">' . htmlspecialchars($mesTexto) . '</text>';
+                $etiquetaMes = $unSoloAnio ? substr(self::$meses[(int)substr($mes, 5, 2)], 0, 3) : self::mesCorto($mes);
+                $svg .= '<text x="' . round($xCentro, 1) . '" y="' . ($base + 17) . '" text-anchor="middle" font-size="12" fill="var(--texto-muted)">' . htmlspecialchars($etiquetaMes) . '</text>';
+                if ($cr > 0 || $dbt > 0) {
+                    $svg .= '<text x="' . round($xCentro, 1) . '" y="' . ($base + 34) . '" text-anchor="middle" font-size="11" font-weight="bold" fill="' . ($neto >= 0 ? 'var(--viz-neto-pos)' : 'var(--viz-neto-neg)') . '">' . self::qCorto($neto, true) . '</text>';
+                }
             }
         }
 
@@ -1528,11 +1665,11 @@ class ConciliacionView {
         if ($n === 0 || $k === 0) {
             return '';
         }
-        $max = 0.0;
+        $maxDato = 0.0;
         foreach ($series as $serie) {
-            $max = max($max, ...array_values($serie['valores']));
+            $maxDato = max($maxDato, ...array_values($serie['valores']));
         }
-        $max = $max > 0 ? $max * 1.15 : 100;
+        [$max, $marcas] = self::escalaRedonda($maxDato);
 
         $anchoBanda = $anchoPlot / $n;
         $separacion = 2;
@@ -1540,22 +1677,22 @@ class ConciliacionView {
         $anchoGrupo = $anchoBarra * $k + $separacion * ($k - 1);
         // Con muchos meses las etiquetas se enciman: se muestra 1 de cada N.
         $pasoEtiqueta = max(1, (int)ceil($n / 12));
+        // Un solo año en el rango: el mes basta ("Ene"); si no, "Ene 2026".
+        $unSoloAnio = count(array_unique(array_map(fn($m) => substr($m, 0, 4), $meses))) === 1;
 
         $svg = '<svg viewBox="0 0 ' . $ancho . ' ' . $alto . '" role="img" aria-label="' . htmlspecialchars($titulo) . '" style="width:100%;height:auto;font-family:inherit;">';
         $svg .= '<rect x="0" y="0" width="' . $ancho . '" height="' . $alto . '" fill="var(--bg-tarjeta)"/>';
 
-        for ($i = 0; $i <= 3; $i++) {
-            $y = $margenArriba + $altoPlot - ($altoPlot * $i / 3);
-            $valor = $max * $i / 3;
+        foreach ($marcas as $valor) {
+            $y = $margenArriba + $altoPlot - ($valor / $max) * $altoPlot;
             $svg .= '<line x1="' . $margenIzq . '" y1="' . round($y, 1) . '" x2="' . ($ancho - $margenDer) . '" y2="' . round($y, 1) . '" stroke="var(--tabla-borde)" stroke-width="1"/>';
-            $etiqueta = $valor >= 1000000 ? 'Q' . number_format($valor / 1000000, 1) . 'M'
-                : ($valor >= 1000 ? 'Q' . number_format($valor / 1000, 1) . 'K' : 'Q' . number_format($valor, 0));
-            $svg .= '<text x="' . ($margenIzq - 8) . '" y="' . round($y + 3, 1) . '" text-anchor="end" font-size="10.5" fill="var(--sin-datos)">' . $etiqueta . '</text>';
+            $svg .= '<text x="' . ($margenIzq - 8) . '" y="' . round($y + 4, 1) . '" text-anchor="end" font-size="12" fill="var(--texto-muted)">' . self::qCorto($valor) . '</text>';
         }
 
         foreach ($meses as $idx => $mes) {
             $xCentro = $margenIzq + $anchoBanda * $idx + $anchoBanda / 2;
             $mesTexto = self::mesCorto($mes);
+            $mesEje = $unSoloAnio ? substr(self::$meses[(int)substr($mes, 5, 2)], 0, 3) : $mesTexto;
             foreach ($series as $si => $serie) {
                 $valor = (float)($serie['valores'][$mes] ?? 0);
                 if ($valor <= 0) {
@@ -1570,7 +1707,7 @@ class ConciliacionView {
                 $svg .= '<rect x="' . round($x, 1) . '" y="' . round($y, 1) . '" width="' . round($anchoBarra, 1) . '" height="' . round(max(1, $altoBarra), 1) . '" rx="' . $rx . '" fill="' . $serie['color'] . '" class="viz-mark" tabindex="0" data-tooltip="' . htmlspecialchars($tip) . '"><title>' . htmlspecialchars($tip) . '</title></rect>';
             }
             if ($idx % $pasoEtiqueta === 0) {
-                $svg .= '<text x="' . round($xCentro, 1) . '" y="' . ($alto - 10) . '" text-anchor="middle" font-size="10.5" fill="var(--sin-datos)">' . htmlspecialchars($mesTexto) . '</text>';
+                $svg .= '<text x="' . round($xCentro, 1) . '" y="' . ($alto - 10) . '" text-anchor="middle" font-size="12" fill="var(--texto-muted)">' . htmlspecialchars($mesEje) . '</text>';
             }
         }
 
