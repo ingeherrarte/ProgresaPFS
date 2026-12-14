@@ -116,11 +116,10 @@ class ConciliacionView {
                de cada banco — BANTRAB: cian, amarillo, fucsia/magenta, gris;
                BANRURAL: verde, naranja. Todos los pares pasan
                validate_palette.js (CVD, visión normal y banda de claridad) en
-               claro y en oscuro; por eso un tono va más claro y el otro más
-               oscuro (cian/fucsia y verde/naranja con la misma claridad se
-               confunden con daltonismo rojo-verde).
-               - Pestaña de un banco: créditos = color principal del banco,
-                 débitos = su color secundario.
+               claro y en oscuro.
+               - Pestaña de un banco (tonos vivos de marca): BANTRAB créditos
+                 cian / débitos fucsia-magenta; BANRURAL créditos verde /
+                 débitos naranja.
                - "Todos": BANTRAB fucsia vs. BANRURAL verde (cian vs. verde y
                  amarillo vs. verde no pasan: casi iguales / poco contraste).
                - --viz-credito/--viz-debito (azul/rojo): solo para una cuenta
@@ -128,20 +127,20 @@ class ConciliacionView {
             :root {
                 --viz-credito: #257de0; --viz-debito: #ec4647;
                 --viz-banco-1: #d6249f; --viz-banco-2: #2e9e3e;
-                --viz-bantrab-credito: #0aa5d8; --viz-bantrab-debito: #a8126f;
-                --viz-banrural-credito: #18742a; --viz-banrural-debito: #f59224;
+                --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
+                --viz-banrural-credito: #008a3e; --viz-banrural-debito: #f7941d;
             }
             @media (prefers-color-scheme: dark) {
                 :root:not([data-theme="light"]) {
                     --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e04cb0; --viz-banco-2: #3fb24f;
-                    --viz-bantrab-credito: #1ea2cf; --viz-bantrab-debito: #a8247e;
-                    --viz-banrural-credito: #217d33; --viz-banrural-debito: #df8428;
+                    --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
+                    --viz-banrural-credito: #007a36; --viz-banrural-debito: #e4801c;
                 }
             }
             :root[data-theme="dark"] {
                 --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e04cb0; --viz-banco-2: #3fb24f;
-                --viz-bantrab-credito: #1ea2cf; --viz-bantrab-debito: #a8247e;
-                --viz-banrural-credito: #217d33; --viz-banrural-debito: #df8428;
+                --viz-bantrab-credito: #00a0e3; --viz-bantrab-debito: #e6007e;
+                --viz-banrural-credito: #007a36; --viz-banrural-debito: #e4801c;
             }
             .viz-leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--texto-muted); margin: 4px 0 6px; }
             .viz-leyenda .muestra { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
