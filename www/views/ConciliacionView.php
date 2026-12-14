@@ -112,19 +112,21 @@ class ConciliacionView {
             .acceso-mini:hover { transform: translateY(-2px); }
             .acceso-mini .icono { font-size: 20px; margin-bottom: 4px; }
             .acceso-mini .titulo { font-size: 12.5px; font-weight: bold; color: var(--acento); }
-            /* Gráficas de Movimientos del banco. Paleta validada (CVD y
-               contraste) en claro y oscuro: azul/naranja = créditos/débitos
-               (pestaña de un banco), aqua/violeta = BANTRAB/BANRURAL
-               (pestaña "Todos"). No reusa los colores de estado (verde/ámbar
-               de las pills) para no confundir "gasto" con "pendiente". */
+            /* Gráficas de Movimientos del banco. Colores pedidos por el
+               usuario: créditos azul / débitos rojo (pestaña de un banco) y
+               el color de marca de cada banco en "Todos" — BANTRAB rosado
+               (su marca: aqua, rosado, gris) y BANRURAL verde (verde,
+               naranja). Aqua vs. verde no pasa validate_palette.js (ΔE 14.7,
+               casi iguales), rosado vs. verde sí: CVD ΔE ≥10, visión normal
+               ΔE ≥33, contraste ≥3:1, en claro y en oscuro. */
             :root {
-                --viz-credito: #257de0; --viz-debito: #f47230;
-                --viz-banco-1: #00b894; --viz-banco-2: #6a4ce2;
+                --viz-credito: #257de0; --viz-debito: #ec4647;
+                --viz-banco-1: #e0569a; --viz-banco-2: #2e9e3e;
             }
             @media (prefers-color-scheme: dark) {
-                :root:not([data-theme="light"]) { --viz-credito: #338ced; --viz-debito: #e76624; --viz-banco-1: #00a888; --viz-banco-2: #9887ef; }
+                :root:not([data-theme="light"]) { --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e86aa8; --viz-banco-2: #3fb24f; }
             }
-            :root[data-theme="dark"] { --viz-credito: #338ced; --viz-debito: #e76624; --viz-banco-1: #00a888; --viz-banco-2: #9887ef; }
+            :root[data-theme="dark"] { --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e86aa8; --viz-banco-2: #3fb24f; }
             .viz-leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--texto-muted); margin: 4px 0 6px; }
             .viz-leyenda .muestra { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
         </style>
@@ -1167,18 +1169,19 @@ class ConciliacionView {
             <?php
                 // Meses del rango (todas las cuentas traen los mismos).
                 $mesesGrafica = array_keys(reset($totalesMensuales));
-                $coloresBanco = ['var(--viz-banco-1)', 'var(--viz-banco-2)'];
+                // Color fijo por banco (no por orden), para que no cambie si
+                // algún día se agrega o reordena una cuenta.
+                $coloresBanco = ['BANTRAB' => 'var(--viz-banco-1)', 'BANRURAL' => 'var(--viz-banco-2)'];
                 $graficas = [];
                 if ($cuenta === null) {
                     // "Todos": comparar bancos entre sí — una gráfica de
                     // créditos y otra de débitos, cada banco con su color.
                     foreach (['credito' => 'Créditos', 'debito' => 'Débitos'] as $tipoG => $tituloG) {
                         $series = [];
-                        $i = 0;
                         foreach ($totalesMensuales as $numCuenta => $porMes) {
                             $series[] = [
                                 'nombre' => DepositosModel::bancoDeCuenta((string)$numCuenta) ?? (string)$numCuenta,
-                                'color' => $coloresBanco[$i++ % 2],
+                                'color' => $coloresBanco[DepositosModel::bancoDeCuenta((string)$numCuenta) ?? ''] ?? 'var(--sin-datos)',
                                 'valores' => array_map(fn($t) => (float)$t[$tipoG], $porMes),
                             ];
                         }
