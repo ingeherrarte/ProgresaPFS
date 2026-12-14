@@ -995,7 +995,10 @@ class ConciliacionController {
     // "Revisar desde" de la pantalla principal) y con búsqueda de texto
     // libre en referencia/descripción.
     private function movimientos() {
-        [$desde, $hasta] = $this->rango($_GET['desde'] ?? null, $_GET['hasta'] ?? null);
+        // Default propio: 01/01 del año en curso (no el 01 del mes anterior
+        // de las demás pantallas) para que la gráfica de créditos/débitos
+        // por mes muestre todo el año desde que se abre.
+        [$desde, $hasta] = $this->rango($_GET['desde'] ?? date('Y-01-01'), $_GET['hasta'] ?? null);
         $cuenta = trim($_GET['cuenta'] ?? '') ?: null;
         $texto = trim($_GET['texto'] ?? '');
         $tipoValor = trim($_GET['tipo'] ?? '');
