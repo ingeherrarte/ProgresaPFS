@@ -419,9 +419,9 @@ class ConciliacionView {
                                             <div class="numeros">Corrige la fecha de depósito del recibo para poder conciliarlo.</div>
                                         <?php elseif (empty($candidatos)): ?>
                                             <?php if (!empty($r['reservadas'])): ?>
-                                                <span class="pill falta" title="La única línea del banco con este monto tiene como referencia la boleta de otro recibo pendiente, así que se le dejó a ese recibo. Revisa la imagen y el No. de boleta de este recibo; si es otra transferencia, búscala con la vinculación manual.">✗ La línea con ese monto es de otro recibo</span>
+                                                <span class="pill falta" title="La única línea del banco con este monto tiene como referencia la boleta de otro recibo pendiente, así que se le dejó a ese recibo. Revisa en la imagen la cuenta destino y el No. de boleta de este recibo (ej. se marcó BANRURAL y era BANTRAB) y corrígelo; si es otra transferencia, búscala con la vinculación manual.">✗ La línea con ese monto es de otro recibo</span>
                                                 <?php foreach ($r['reservadas'] as $res): ?>
-                                                    <div class="numeros">ref <?= htmlspecialchars((string)$res['referencia']) ?> coincide con la boleta del recibo #<?= (int)$res['recibo'] ?> — boleta de este recibo: <?= htmlspecialchars((string)$r['nodeposito']) ?></div>
+                                                    <div class="numeros">ref <?= htmlspecialchars((string)$res['referencia']) ?> coincide con la boleta del recibo #<?= (int)$res['recibo'] ?> — boleta de este recibo: <?= htmlspecialchars((string)$r['nodeposito']) ?>. Revisa en la imagen si la cuenta destino es correcta.</div>
                                                 <?php endforeach; ?>
                                             <?php elseif (!empty($r['importado'])): ?>
                                                 <span class="pill falta" title="El estado de cuenta ya cubre esta fecha, pero no hay un crédito libre con este monto: puede ser una transferencia que cubre varios recibos, un monto o banco mal digitado, o una línea ya usada por otro recibo. Búscalo con la vinculación manual.">✗ No hay línea en el banco con ese monto</span>
@@ -494,7 +494,7 @@ class ConciliacionView {
                                             </form>
                                         <?php elseif (!empty($candidatos)): ?>
                                             <span class="pill falta">Requiere admin</span>
-                                        <?php elseif ($fechaInvalida && $esAdmin): ?>
+                                        <?php elseif (($fechaInvalida || !empty($r['reservadas'])) && $esAdmin): ?>
                                             <a href="admin.php?action=editar_recibo&amp;numero=<?= (int)$r['numero'] ?>" target="_blank" rel="noopener" style="color:var(--acento);font-weight:bold;">Corregir recibo</a>
                                         <?php else: ?>
                                             —
