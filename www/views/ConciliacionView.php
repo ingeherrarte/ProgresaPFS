@@ -1539,8 +1539,8 @@ class ConciliacionView {
     // encima), con 1px del color del fondo entre segmentos. Debajo de cada
     // mes el neto (Cr − Db) en verde "+" o rojo "−". El mes de la fecha de
     // corte, si está incompleto, va con menos opacidad y "al dd/mm".
-    // Tooltip por mes (cualquier segmento) con totales, cada banco con
-    // monto y %, y neto. Cada segmento es un enlace a esos movimientos.
+    // Tooltip por columna (solo créditos o solo débitos): total y cada
+    // banco con monto y %. Cada segmento es un enlace a esos movimientos.
     // $bancos: [['banco', 'cuenta', 'colores' => ['credito','debito'], 'porMes' => ['Y-m' => ['credito','debito']]]]
     private static function graficaColumnasApiladas(array $meses, array $bancos, string $corte, bool $unSoloAnio): string {
         $ancho = 760; $alto = 270;
@@ -1590,17 +1590,20 @@ class ConciliacionView {
             $primerDia = $mes . '-01';
             $ultimoDia = min(date('Y-m-t', strtotime($primerDia)), $corte);
 
-            // Tooltip del mes (igual en todos sus segmentos).
-            $tip = $nombreMes . ($parcial ? ' (al ' . date('d/m', strtotime($corte)) . ')' : '');
+            // Tooltip por COLUMNA: la de créditos solo muestra créditos y la
+            // de débitos solo débitos (mezclar ambos confundía). El neto ya
+            // se ve debajo de cada mes.
+            $tips = [];
             foreach ($tipos as $t => $etq) {
-                $tip .= "\n" . ucfirst($etq) . ': ' . self::q($totales[$mes][$t]);
+                $tip = $nombreMes . ($parcial ? ' (al ' . date('d/m', strtotime($corte)) . ')' : '')
+                    . "\n" . ucfirst($etq) . ': ' . self::q($totales[$mes][$t]);
                 foreach ($bancos as $b) {
                     $v = (float)$b['porMes'][$mes][$t];
                     $pct = $totales[$mes][$t] > 0 ? round($v / $totales[$mes][$t] * 100) : 0;
                     $tip .= "\n   " . $b['banco'] . ': ' . self::q($v) . ' (' . $pct . '%)';
                 }
+                $tips[$t] = $tip;
             }
-            $tip .= "\nNeto: " . self::qConSigno($neto);
 
             $svg .= '<g' . ($parcial ? ' opacity="0.5"' : '') . '>';
             $ci = 0;
@@ -1625,7 +1628,7 @@ class ConciliacionView {
                     $url = 'conciliacion.php?' . http_build_query(['action' => 'movimientos', 'cuenta' => $b['cuenta'], 'tipo' => $t, 'desde' => $primerDia, 'hasta' => $ultimoDia]);
                     $aria = self::$meses[(int)substr($mes, 5, 2)] . ', ' . $etq . ' ' . $b['banco'] . ' ' . self::q($v);
                     $svg .= '<a href="' . htmlspecialchars($url) . '" aria-label="' . htmlspecialchars($aria) . '">'
-                        . '<path d="' . $d . '" fill="' . $b['colores'][$t] . '" class="viz-mark" style="cursor:pointer;" data-tooltip="' . htmlspecialchars($tip) . '"/></a>';
+                        . '<path d="' . $d . '" fill="' . $b['colores'][$t] . '" class="viz-mark" style="cursor:pointer;" data-tooltip="' . htmlspecialchars($tips[$t]) . '"/></a>';
                     $yActual = $yTop;
                 }
                 $yTopMes = min($yTopMes, $yActual);
