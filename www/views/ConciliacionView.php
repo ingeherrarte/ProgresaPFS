@@ -114,19 +114,20 @@ class ConciliacionView {
             .acceso-mini .titulo { font-size: 12.5px; font-weight: bold; color: var(--acento); }
             /* Gráficas de Movimientos del banco. Colores pedidos por el
                usuario: créditos azul / débitos rojo (pestaña de un banco) y
-               el color de marca de cada banco en "Todos" — BANTRAB rosado
-               (su marca: aqua, rosado, gris) y BANRURAL verde (verde,
-               naranja). Aqua vs. verde no pasa validate_palette.js (ΔE 14.7,
-               casi iguales), rosado vs. verde sí: CVD ΔE ≥10, visión normal
-               ΔE ≥33, contraste ≥3:1, en claro y en oscuro. */
+               el color de marca de cada banco en "Todos" — BANTRAB fucsia
+               (su marca: cian, amarillo, fucsia/magenta, gris) y BANRURAL
+               verde (verde, naranja). Cian vs. verde y amarillo vs. verde no
+               pasan validate_palette.js (casi iguales / poco contraste);
+               fucsia vs. verde sí: CVD ΔE ≥13, visión normal ΔE ≥37,
+               contraste ≥3:1, en claro y en oscuro. */
             :root {
                 --viz-credito: #257de0; --viz-debito: #ec4647;
-                --viz-banco-1: #e0569a; --viz-banco-2: #2e9e3e;
+                --viz-banco-1: #d6249f; --viz-banco-2: #2e9e3e;
             }
             @media (prefers-color-scheme: dark) {
-                :root:not([data-theme="light"]) { --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e86aa8; --viz-banco-2: #3fb24f; }
+                :root:not([data-theme="light"]) { --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e04cb0; --viz-banco-2: #3fb24f; }
             }
-            :root[data-theme="dark"] { --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e86aa8; --viz-banco-2: #3fb24f; }
+            :root[data-theme="dark"] { --viz-credito: #338ced; --viz-debito: #eb6263; --viz-banco-1: #e04cb0; --viz-banco-2: #3fb24f; }
             .viz-leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--texto-muted); margin: 4px 0 6px; }
             .viz-leyenda .muestra { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
         </style>
