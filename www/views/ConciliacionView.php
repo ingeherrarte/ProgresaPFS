@@ -358,7 +358,7 @@ class ConciliacionView {
             <div class="card">
                 <h2>Recibos pendientes de verificar</h2>
                 <p style="font-size:12px;color:var(--sin-datos);margin:-4px 0 12px;">
-                    "Vincular manualmente" (arriba) es para cuando el cruce automático no aplica: una transferencia de un período muy anterior, o un depósito que cubre varios recibos a la vez (ej. una empresa paga por 2 estudiantes con la misma transferencia).
+                    "Vincular manualmente" (arriba) es para cuando el cruce automático no aplica: una transferencia de un período muy anterior, un depósito que cubre varios recibos a la vez (ej. una empresa paga por 2 estudiantes con la misma transferencia), o un pago que llegó por medio de un tercero días después (ej. el estudiante depositó a Grupoexxa y Grupoexxa transfirió al centro).
                 </p>
                 <form method="GET" action="conciliacion.php" style="margin-bottom:16px;">
                     <div class="fila" style="align-items:flex-end;">
@@ -966,7 +966,7 @@ class ConciliacionView {
     // que permite encontrar un depósito de un período muy anterior), y
     // los vincula en un solo POST. Admite varios recibos por línea (ej.
     // una empresa que paga por 2 estudiantes con la misma transferencia).
-    public static function mostrarBusquedaManual(array $recibos, array $lineas, string $carne, string $montoRecibo, string $cuentaLinea, string $montoLinea, ?string $mensaje, ?string $error): void {
+    public static function mostrarBusquedaManual(array $recibos, array $lineas, string $recibo, string $montoRecibo, string $cuentaLinea, string $montoLinea, ?string $mensaje, ?string $error): void {
         $esAdmin = Auth::esAdministrador();
         ?>
         <!DOCTYPE html>
@@ -999,8 +999,8 @@ class ConciliacionView {
                     <input type="hidden" name="monto_linea" value="<?= htmlspecialchars($montoLinea) ?>">
                     <div class="fila" style="align-items:flex-end;">
                         <div class="campo">
-                            <label for="carne">Carné (parcial o completo)</label>
-                            <input type="text" id="carne" name="carne" value="<?= htmlspecialchars($carne) ?>" style="margin-bottom:0;">
+                            <label for="recibo">No. de recibo</label>
+                            <input type="number" min="1" step="1" id="recibo" name="recibo" value="<?= htmlspecialchars($recibo) ?>" style="margin-bottom:0;">
                         </div>
                         <div class="campo">
                             <label for="monto_recibo">Monto exacto del recibo</label>
@@ -1017,7 +1017,7 @@ class ConciliacionView {
                 <h2>2. Buscar línea del banco con saldo disponible</h2>
                 <form method="GET" action="conciliacion.php">
                     <input type="hidden" name="action" value="buscarManual">
-                    <input type="hidden" name="carne" value="<?= htmlspecialchars($carne) ?>">
+                    <input type="hidden" name="recibo" value="<?= htmlspecialchars($recibo) ?>">
                     <input type="hidden" name="monto_recibo" value="<?= htmlspecialchars($montoRecibo) ?>">
                     <div class="fila" style="align-items:flex-end;">
                         <div class="campo">
@@ -1047,7 +1047,7 @@ class ConciliacionView {
                     <p class="sin-datos">Solo un administrador puede confirmar vínculos manuales — puedes buscar, pero el botón de vincular no aparecerá.</p>
                 <?php endif; ?>
                 <form method="POST" action="conciliacion.php?action=vincularManual">
-                    <input type="hidden" name="carne" value="<?= htmlspecialchars($carne) ?>">
+                    <input type="hidden" name="recibo" value="<?= htmlspecialchars($recibo) ?>">
                     <input type="hidden" name="monto_recibo" value="<?= htmlspecialchars($montoRecibo) ?>">
                     <input type="hidden" name="cuenta_linea" value="<?= htmlspecialchars($cuentaLinea) ?>">
                     <input type="hidden" name="monto_linea" value="<?= htmlspecialchars($montoLinea) ?>">

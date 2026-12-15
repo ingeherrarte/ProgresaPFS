@@ -268,12 +268,15 @@ class ConciliacionModel {
     // de pendientesIndividuales(), NO acota por rango de fechas — es justo
     // lo que permite encontrar un recibo "fuera del período" que la lista
     // normal no muestra.
-    public static function buscarRecibosPendientes(PDO $db, string $carne, ?float $monto): array {
+    // Se busca por No. de recibo exacto (2026-12-15, antes por carné
+    // parcial): el admin llega aquí con el número de recibo en la mano
+    // (desde la pantalla de pendientes o la boleta).
+    public static function buscarRecibosPendientes(PDO $db, string $recibo, ?float $monto): array {
         $condiciones = ["deposito > 0", "estado_transferencia = 'pendiente'", "anulado = 0"];
         $params = [];
-        if ($carne !== '') {
-            $condiciones[] = "carne LIKE ?";
-            $params[] = '%' . $carne . '%';
+        if ($recibo !== '') {
+            $condiciones[] = "numero = ?";
+            $params[] = (int)$recibo;
         }
         if ($monto !== null) {
             $condiciones[] = "deposito = ?";
@@ -377,9 +380,18 @@ class ConciliacionModel {
             }
 
             // Regla de fechas (ver fechaDepositoInvalida): bloqueo duro, no
-            // advertencia — no hay caso legítimo en que un recibo se pague
-            // con un depósito posterior a su emisión.
+            // advertencia — no hay caso legítimo en que la BOLETA sea
+            // posterior al recibo (es un error de digitación).
+            //
+            // La línea del banco posterior a la tolerancia ACH, en cambio,
+            // es solo ADVERTENCIA (2026-12-15): hay un caso legítimo, el
+            // pago triangulado — el estudiante deposita a un tercero (ej.
+            // Grupoexxa) y ese tercero transfiere días después a la cuenta
+            // del centro. #42893: boleta sáb 14/11, línea vie 20/11, ref
+            // 1452360598 (de Grupoexxa, no del estudiante). Antes quedaba
+            // imposible de conciliar. La búsqueda automática sigue estricta.
             $erroresFecha = [];
+            $advertenciasFecha = [];
             foreach ($recibos as $r) {
                 $num = (int)$r['numero'];
                 $fRecibo = date('d/m/Y', strtotime($r['fecha_recibo']));
@@ -388,9 +400,11 @@ class ConciliacionModel {
                         . date('d/m/Y', strtotime($r['fechadep'])) . " (posterior al recibo). "
                         . "Corrige la fecha de depósito en Herramientas → Editar recibo antes de conciliarlo.";
                 } elseif ($linea['fecha'] > self::fechaMaximaLinea($r['fecha_recibo'])) {
-                    $erroresFecha[] = "La línea del banco es del " . date('d/m/Y', strtotime($linea['fecha']))
-                        . ", posterior al recibo #$num emitido el $fRecibo: un recibo no puede pagarse con un depósito "
-                        . "o transferencia hecho después de su emisión.";
+                    $advertenciasFecha[] = "La línea del banco es del " . date('d/m/Y', strtotime($linea['fecha']))
+                        . ", después del plazo normal de acreditación del recibo #$num (emitido el $fRecibo; se esperaba "
+                        . "a más tardar el " . date('d/m/Y', strtotime(self::fechaMaximaLinea($r['fecha_recibo']))) . "). "
+                        . "Confirma solo si el pago llegó por medio de un tercero (ej. el estudiante depositó a una "
+                        . "empresa y esa empresa transfirió después al centro).";
                 }
             }
             if (!empty($erroresFecha)) {
@@ -399,7 +413,7 @@ class ConciliacionModel {
             }
 
             if (!$ignorarAdvertencias) {
-                $advertencias = self::advertenciasVinculo($db, $linea, $recibos);
+                $advertencias = array_merge($advertenciasFecha, self::advertenciasVinculo($db, $linea, $recibos));
                 if (!empty($advertencias)) {
                     $db->rollBack();
                     return ['ok' => false, 'error' => 'Revisa las advertencias antes de vincular.', 'advertencias' => $advertencias];
