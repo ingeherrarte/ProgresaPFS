@@ -845,8 +845,8 @@ class ConciliacionController {
     // hay límite de fecha aquí, es justo lo que permite buscarla) o para
     // un depósito que cubre varios recibos a la vez (ej. una empresa que
     // paga por 2 estudiantes con la misma transferencia).
-    private function buscarManual(?string $mensaje = null, ?string $error = null, ?string $carne = null, ?string $montoRecibo = null, ?string $cuentaLinea = null, ?string $montoLinea = null) {
-        $carne = trim($carne ?? ($_GET['carne'] ?? ''));
+    private function buscarManual(?string $mensaje = null, ?string $error = null, ?string $recibo = null, ?string $montoRecibo = null, ?string $cuentaLinea = null, ?string $montoLinea = null) {
+        $recibo = trim($recibo ?? ($_GET['recibo'] ?? ''));
         $montoRecibo = $montoRecibo ?? ($_GET['monto_recibo'] ?? '');
         $cuentaLinea = trim($cuentaLinea ?? ($_GET['cuenta_linea'] ?? ''));
         $montoLinea = $montoLinea ?? ($_GET['monto_linea'] ?? '');
@@ -860,18 +860,18 @@ class ConciliacionController {
         // pantalla por primera vez listaría TODOS los recibos pendientes o
         // TODAS las líneas disponibles, que es justo lo que las otras dos
         // tablas del módulo ya muestran.
-        $recibos = ($carne !== '' || $montoReciboValor !== null)
-            ? ConciliacionModel::buscarRecibosPendientes($db, $carne, $montoReciboValor)
+        $recibos = ($recibo !== '' || $montoReciboValor !== null)
+            ? ConciliacionModel::buscarRecibosPendientes($db, $recibo, $montoReciboValor)
             : [];
         $lineas = ($cuentaLineaValor !== null || $montoLineaValor !== null)
             ? ConciliacionModel::buscarLineasDisponibles($db, $cuentaLineaValor, $montoLineaValor)
             : [];
 
-        ConciliacionView::mostrarBusquedaManual($recibos, $lineas, $carne, $montoRecibo, $cuentaLinea, $montoLinea, $mensaje, $error);
+        ConciliacionView::mostrarBusquedaManual($recibos, $lineas, $recibo, $montoRecibo, $cuentaLinea, $montoLinea, $mensaje, $error);
     }
 
     private function vincularManualAccion() {
-        $carne = $_POST['carne'] ?? '';
+        $recibo = $_POST['recibo'] ?? '';
         $montoRecibo = $_POST['monto_recibo'] ?? '';
         $cuentaLinea = $_POST['cuenta_linea'] ?? '';
         $montoLinea = $_POST['monto_linea'] ?? '';
@@ -885,7 +885,7 @@ class ConciliacionController {
         $numerosRecibo = array_values(array_unique(array_filter(array_map('intval', $_POST['recibos'] ?? []))));
 
         if ($estadoCuentaId <= 0 || empty($numerosRecibo)) {
-            $this->buscarManual(null, "Selecciona una línea y al menos un recibo.", $carne, $montoRecibo, $cuentaLinea, $montoLinea);
+            $this->buscarManual(null, "Selecciona una línea y al menos un recibo.", $recibo, $montoRecibo, $cuentaLinea, $montoLinea);
             return;
         }
 
@@ -897,20 +897,20 @@ class ConciliacionController {
             ConciliacionView::mostrarConfirmarAdvertencias(
                 $resultado['advertencias'],
                 'vincularManual',
-                ['carne' => $carne, 'monto_recibo' => $montoRecibo, 'cuenta_linea' => $cuentaLinea,
+                ['recibo' => $recibo, 'monto_recibo' => $montoRecibo, 'cuenta_linea' => $cuentaLinea,
                  'monto_linea' => $montoLinea, 'estado_cuenta_id' => $estadoCuentaId, 'recibos' => $numerosRecibo],
-                'conciliacion.php?' . http_build_query(['action' => 'buscarManual', 'carne' => $carne, 'monto_recibo' => $montoRecibo,
+                'conciliacion.php?' . http_build_query(['action' => 'buscarManual', 'recibo' => $recibo, 'monto_recibo' => $montoRecibo,
                     'cuenta_linea' => $cuentaLinea, 'monto_linea' => $montoLinea])
             );
             return;
         }
         if (!$resultado['ok']) {
-            $this->buscarManual(null, $resultado['error'], $carne, $montoRecibo, $cuentaLinea, $montoLinea);
+            $this->buscarManual(null, $resultado['error'], $recibo, $montoRecibo, $cuentaLinea, $montoLinea);
             return;
         }
 
         $mensaje = count($numerosRecibo) . " recibo(s) vinculado(s) correctamente por Q" . number_format($resultado['asignado'], 2) . ".";
-        $this->buscarManual($mensaje, null, $carne, $montoRecibo, $cuentaLinea, $montoLinea);
+        $this->buscarManual($mensaje, null, $recibo, $montoRecibo, $cuentaLinea, $montoLinea);
     }
 
     // Desvincular un recibo de su línea del banco (para corregir un vínculo
