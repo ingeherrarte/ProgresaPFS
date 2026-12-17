@@ -247,14 +247,26 @@ class ConciliacionModel {
         // seguimiento a depósitos pendientes de explicar contra un recibo —
         // un débito nunca participa de eso (ver "Movimientos del banco" o
         // "Comparativo Mensual" para ver también los débitos).
+        //
+        // Boleta de depósito (2026-12-15): un crédito cuya referencia es el
+        // número de una boleta registrada en Depósitos (efectivo/cheques que
+        // llevamos al banco) ya está explicado aunque no tenga recibo — antes
+        // salía "Sin marcar" (ej. 37854843, BANTRAB 06/11/2026, Q 575.00).
+        // Mismo cruce que Cuadre de Depósitos (DepositosModel::boletasConBanco):
+        // referencia = nodeposito y misma cuenta. nodeposito es UNIQUE, así
+        // que el JOIN nunca duplica líneas.
         $stmt = $db->prepare(
             "SELECT ec.id, ec.cuenta, ec.fecha, ec.monto, ec.referencia, ec.conciliado,
-                    ec.recibo_numero,
+                    ec.recibo_numero, ec.excluido, ec.motivo_exclusion,
                     r.carne AS carne_automatico,
                     (SELECT GROUP_CONCAT(cv.recibo_numero, ':', cv.monto_asignado SEPARATOR ',')
-                       FROM conciliacion_vinculos cv WHERE cv.estado_cuenta_id = ec.id) AS vinculos_manuales
+                       FROM conciliacion_vinculos cv WHERE cv.estado_cuenta_id = ec.id) AS vinculos_manuales,
+                    d.nodeposito AS boleta,
+                    d.efectivo + d.chpropio + d.chotrobanco AS boleta_monto,
+                    d.responsable AS boleta_responsable
              FROM estados_cuenta ec
              LEFT JOIN recibospfs r ON r.numero = ec.recibo_numero
+             LEFT JOIN depositos d ON d.nodeposito = ec.referencia AND d.cuenta = ec.cuenta
              WHERE ec.tipo = 'credito' AND ec.fecha >= ? AND ec.fecha <= ?
              ORDER BY ec.cuenta, ec.fecha, ec.id"
         );

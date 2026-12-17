@@ -141,6 +141,35 @@ class ConciliacionView {
         'fecha_invalida' => '✗ Fecha de depósito posterior al recibo',
     ];
 
+    // Estado de cada crédito en "Líneas del estado de cuenta":
+    // código => [texto, clase de la pill, ¿explicada?]. "deposito" (2026-12-15)
+    // es un depósito de efectivo/cheques registrado en Depósitos: su
+    // referencia es el No. de boleta (ver lineasEstadoCuenta en el modelo).
+    private const ESTADOS_LINEA_BANCO = [
+        'marcada' => ['✓ Marcada (recibo)', 'ok', true],
+        'deposito' => ['✓ Depósito (boleta)', 'ok', true],
+        'deposito_distinto' => ['⚠ Boleta con monto distinto', 'falta', false],
+        'parcial' => ['⟳ Parcial', 'falta', false],
+        'sin_marcar' => ['✗ Sin marcar', 'falta', false],
+        'excluida' => ['⊘ Excluida', 'propio', true],
+    ];
+
+    private static function estadoLineaBanco(array $l): string {
+        if ((int)$l['conciliado'] === 1) {
+            return 'marcada';
+        }
+        if (!empty($l['vinculos_manuales'])) {
+            return 'parcial';
+        }
+        if ((int)($l['excluido'] ?? 0) === 1) {
+            return 'excluida';
+        }
+        if ($l['boleta'] !== null) {
+            return abs((float)$l['boleta_monto'] - (float)$l['monto']) < 0.005 ? 'deposito' : 'deposito_distinto';
+        }
+        return 'sin_marcar';
+    }
+
     private static function estadoLinea(array $r): string {
         if (!empty($r['fecha_invalida'])) {
             return 'fecha_invalida';
@@ -204,8 +233,10 @@ class ConciliacionView {
         <?php
     }
 
-    public static function mostrarPrincipal(array $pendientes, array $lineas, ?string $mensaje, ?string $error, string $desde, string $hasta, string $desdeSubida, string $hastaSubida, ?array $pendienteMapeo = null): void {
+    public static function mostrarPrincipal(array $pendientes, array $lineas, ?string $mensaje, ?string $error, string $desde, string $hasta, string $desdeSubida, string $hastaSubida, ?array $pendienteMapeo = null, ?string $desdeLineas = null, ?string $hastaLineas = null): void {
         $esAdmin = Auth::esAdministrador();
+        $desdeLineas ??= $desdeSubida;
+        $hastaLineas ??= $hastaSubida;
         ?>
         <!DOCTYPE html>
         <html lang="es">
@@ -326,6 +357,9 @@ class ConciliacionView {
                             <input type="date" id="hasta" name="hasta" value="<?= htmlspecialchars($hasta) ?>" style="margin-bottom:0;">
                         </div>
                         <div class="campo" style="flex:0 0 auto;">
+                            <?php // Conserva el rango de "Líneas del estado de cuenta". ?>
+                            <?php if (isset($_GET['ldesde'])): ?><input type="hidden" name="ldesde" value="<?= htmlspecialchars($desdeLineas) ?>"><?php endif; ?>
+                            <?php if (isset($_GET['lhasta'])): ?><input type="hidden" name="lhasta" value="<?= htmlspecialchars($hastaLineas) ?>"><?php endif; ?>
                             <button type="submit">Filtrar</button>
                         </div>
                         <?php // Aquí se mueve el selector "Mostrar N recibos" de la DataTable (ver script). ?>
@@ -510,113 +544,160 @@ class ConciliacionView {
                 <?php endif; ?>
             </div>
 
-            <div class="card">
+            <div class="card" id="lineas">
                 <h2>
                     Líneas del estado de cuenta (<?= count($lineas) ?>)
-                    <span class="numeros" style="display:inline;">— <?= date('d/m/Y', strtotime($desdeSubida)) ?> al <?= date('d/m/Y', strtotime($hastaSubida)) ?></span>
+                    <span class="numeros" style="display:inline;">— <?= date('d/m/Y', strtotime($desdeLineas)) ?> al <?= date('d/m/Y', strtotime($hastaLineas)) ?></span>
                 </h2>
+                <form method="GET" action="conciliacion.php#lineas" style="margin-bottom:12px;">
+                    <div class="fila" style="align-items:flex-end;">
+                        <div class="campo" style="max-width:200px;">
+                            <label for="ldesde">Fecha desde</label>
+                            <input type="date" id="ldesde" name="ldesde" value="<?= htmlspecialchars($desdeLineas) ?>" style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="max-width:200px;">
+                            <label for="lhasta">hasta</label>
+                            <input type="date" id="lhasta" name="lhasta" value="<?= htmlspecialchars($hastaLineas) ?>" style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="flex:0 0 auto;">
+                            <?php // Conserva el rango de "Recibos pendientes". ?>
+                            <?php if (isset($_GET['desde'])): ?><input type="hidden" name="desde" value="<?= htmlspecialchars($desde) ?>"><?php endif; ?>
+                            <?php if (isset($_GET['hasta'])): ?><input type="hidden" name="hasta" value="<?= htmlspecialchars($hasta) ?>"><?php endif; ?>
+                            <button type="submit">Filtrar</button>
+                        </div>
+                        <?php // Aquí se mueve el selector "Mostrar N líneas" de la DataTable (ver script). ?>
+                        <div class="campo" id="lugarMostrarLineas" style="max-width:140px;" hidden>
+                            <label for="mostrarLineas">Mostrar líneas</label>
+                        </div>
+                    </div>
+                </form>
                 <?php if (empty($lineas)): ?>
                     <p class="sin-datos">No hay líneas importadas en este período. Sube el estado de cuenta de cada banco arriba (BANRURAL y BANTRAB se mapean por separado, pero puedes subir los dos juntos).</p>
                 <?php else: ?>
                     <?php
-                    // Una pestaña por cuenta conocida (BANRURAL/BANTRAB, en el
-                    // mismo orden del catálogo), más una pestaña extra solo si
-                    // aparece alguna cuenta fuera de catálogo (no debería pasar).
-                    $porCuenta = [];
-                    foreach ($lineas as $l) {
-                        $porCuenta[$l['cuenta']][] = $l;
+                    $conteoBanco = [];
+                    $conteoEstado = [];
+                    $montoEstado = [];
+                    foreach ($lineas as &$l) {
+                        $l['filtro_banco'] = DepositosModel::bancoDeCuenta($l['cuenta']) ?? $l['cuenta'];
+                        $l['filtro_estado'] = self::estadoLineaBanco($l);
+                        $conteoBanco[$l['filtro_banco']] = ($conteoBanco[$l['filtro_banco']] ?? 0) + 1;
+                        $conteoEstado[$l['filtro_estado']] = ($conteoEstado[$l['filtro_estado']] ?? 0) + 1;
+                        $montoEstado[$l['filtro_estado']] = ($montoEstado[$l['filtro_estado']] ?? 0) + (float)$l['monto'];
                     }
-                    $pestanas = [];
-                    foreach (DepositosModel::cuentas() as $numeroCuenta => $banco) {
-                        $pestanas[] = ['banco' => $banco, 'lineas' => $porCuenta[$numeroCuenta] ?? []];
-                        unset($porCuenta[$numeroCuenta]);
-                    }
-                    foreach ($porCuenta as $numeroCuenta => $lineasSueltas) {
-                        $pestanas[] = ['banco' => $numeroCuenta, 'lineas' => $lineasSueltas];
+                    unset($l);
+                    $bancos = array_values(DepositosModel::cuentas());
+                    foreach (array_keys($conteoBanco) as $b) {
+                        if (!in_array($b, $bancos, true)) $bancos[] = $b;
                     }
                     ?>
-                    <div class="tabs-bar">
-                        <?php foreach ($pestanas as $i => $p): ?>
-                            <button type="button" class="tab-btn <?= $i === 0 ? 'activo' : '' ?>" id="tabBtn<?= $i ?>" onclick="mostrarPestanaBanco(<?= $i ?>)">
-                                <?= htmlspecialchars($p['banco']) ?> (<?= count($p['lineas']) ?>)
-                            </button>
-                        <?php endforeach; ?>
-                    </div>
-                    <?php foreach ($pestanas as $i => $p): ?>
-                        <div class="tab-contenido" id="tabContenido<?= $i ?>" <?= $i === 0 ? '' : 'hidden' ?>>
-                            <?php if (empty($p['lineas'])): ?>
-                                <p class="sin-datos">No hay líneas de <?= htmlspecialchars($p['banco']) ?> en este período.</p>
-                            <?php else: ?>
-                                <?php
-                                $conciliadas = count(array_filter($p['lineas'], fn($l) => (int)$l['conciliado'] === 1));
-                                $totalMonto = array_sum(array_map(fn($l) => (float)$l['monto'], $p['lineas']));
-                                ?>
-                                <p style="font-size:12.5px;color:var(--texto-muted);margin-bottom:12px;">
-                                    <?= $conciliadas ?> de <?= count($p['lineas']) ?> ya marcadas contra recibo ·
-                                    total de créditos cargados: Q <?= number_format($totalMonto, 2) ?>
-                                </p>
-                                <div class="tabla-scroll">
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th>Fecha</th>
-                                            <th>Monto</th>
-                                            <th>Referencia del banco</th>
-                                            <th>Recibo</th>
-                                            <th>Estado</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php foreach ($p['lineas'] as $l): ?>
-                                            <tr class="<?= (int)$l['conciliado'] === 1 ? 'fila-ok' : 'fila-falta' ?>">
-                                                <td><?= date('d/m/Y', strtotime($l['fecha'])) ?></td>
-                                                <td class="num">Q <?= number_format((float)$l['monto'], 2) ?></td>
-                                                <td><?= $l['referencia'] !== null && $l['referencia'] !== '' ? htmlspecialchars($l['referencia']) : '<span style="color:var(--sin-datos);">—</span>' ?></td>
-                                                <td>
-                                                    <?php if ($l['recibo_numero']): ?>
-                                                        <a href="recibospfs.php?action=ver&amp;numero=<?= (int)$l['recibo_numero'] ?>" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$l['recibo_numero'] ?></a>
-                                                        <?php if ($esAdmin): ?><?= self::enlaceDesvincular((int)$l['recibo_numero']) ?><?php endif; ?>
-                                                        <?php if ($l['carne_automatico']): ?>
-                                                            <div class="numeros">carné <?= htmlspecialchars($l['carne_automatico']) ?></div>
-                                                        <?php endif; ?>
-                                                    <?php elseif ($l['vinculos_manuales']): ?>
-                                                        <?php foreach (explode(',', $l['vinculos_manuales']) as $par): [$numRecibo, $montoAsignado] = explode(':', $par); ?>
-                                                            <div>
-                                                                <a href="recibospfs.php?action=ver&amp;numero=<?= (int)$numRecibo ?>" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$numRecibo ?></a>
-                                                                <span class="numeros">Q <?= number_format((float)$montoAsignado, 2) ?> (manual)</span>
-                                                                <?php if ($esAdmin): ?><?= self::enlaceDesvincular((int)$numRecibo) ?><?php endif; ?>
-                                                            </div>
-                                                        <?php endforeach; ?>
-                                                    <?php else: ?>
-                                                        <span style="color:var(--sin-datos);">—</span>
-                                                    <?php endif; ?>
-                                                </td>
-                                                <td>
-                                                    <?php if ((int)$l['conciliado'] === 1): ?>
-                                                        <span class="pill ok">✓ Marcada</span>
-                                                    <?php elseif ($l['vinculos_manuales']): ?>
-                                                        <span class="pill falta">⟳ Parcial</span>
-                                                    <?php else: ?>
-                                                        <span class="pill falta">✗ Sin marcar</span>
-                                                    <?php endif; ?>
-                                                </td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                                </div>
+                    <p style="font-size:12.5px;color:var(--texto-muted);margin-bottom:12px;">
+                        <?php foreach (self::ESTADOS_LINEA_BANCO as $codigo => [$texto]): ?>
+                            <?php if (!empty($conteoEstado[$codigo])): ?>
+                                <?= $texto ?>: <b><?= $conteoEstado[$codigo] ?></b> (Q <?= number_format($montoEstado[$codigo], 2) ?>) ·
                             <?php endif; ?>
+                        <?php endforeach; ?>
+                        total de créditos: Q <?= number_format(array_sum($montoEstado), 2) ?>
+                    </p>
+                    <div class="fila" style="align-items:flex-end;margin-bottom:8px;">
+                        <div class="campo" style="max-width:180px;">
+                            <label for="filtroBancoLinea">Banco</label>
+                            <select id="filtroBancoLinea" style="margin-bottom:0;">
+                                <option value="">Todos (<?= count($lineas) ?>)</option>
+                                <?php foreach ($bancos as $b): ?>
+                                    <option value="<?= htmlspecialchars($b) ?>"><?= htmlspecialchars($b) ?> (<?= $conteoBanco[$b] ?? 0 ?>)</option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
-                    <?php endforeach; ?>
+                        <div class="campo" style="max-width:240px;">
+                            <label for="filtroEstadoLinea">Estado</label>
+                            <select id="filtroEstadoLinea" style="margin-bottom:0;">
+                                <option value="">Todos (<?= count($lineas) ?>)</option>
+                                <?php foreach (self::ESTADOS_LINEA_BANCO as $codigo => [$texto]): ?>
+                                    <option value="<?= $codigo ?>"><?= $texto ?> (<?= $conteoEstado[$codigo] ?? 0 ?>)</option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="campo" style="max-width:130px;">
+                            <label for="filtroMontoLinea">Monto</label>
+                            <input type="text" id="filtroMontoLinea" inputmode="decimal" placeholder="575.00" style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="max-width:170px;">
+                            <label for="filtroRefLinea">Referencia</label>
+                            <input type="text" id="filtroRefLinea" placeholder="No. de boleta/ref." style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="max-width:170px;">
+                            <label for="filtroReciboLinea">Recibo / boleta</label>
+                            <input type="text" id="filtroReciboLinea" placeholder="No. recibo, carné…" style="margin-bottom:0;">
+                        </div>
+                        <div class="campo" style="flex:0 0 auto;">
+                            <button type="button" class="chico" id="limpiarFiltrosLineas">Limpiar filtros</button>
+                        </div>
+                    </div>
+                    <div class="tabla-scroll">
+                    <table id="tablaLineas" class="display">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Banco</th>
+                                <th>Monto</th>
+                                <th>Referencia del banco</th>
+                                <th>Recibo / boleta</th>
+                                <th>Estado</th>
+                                <th>filtro_banco</th>
+                                <th>filtro_estado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($lineas as $l): ?>
+                                <?php $estado = $l['filtro_estado']; [$textoEstado, $clasePill, $ok] = self::ESTADOS_LINEA_BANCO[$estado]; ?>
+                                <tr class="<?= $ok ? 'fila-ok' : 'fila-falta' ?>">
+                                    <td data-order="<?= htmlspecialchars($l['fecha']) ?>"><?= date('d/m/Y', strtotime($l['fecha'])) ?></td>
+                                    <td><?= htmlspecialchars($l['filtro_banco']) ?></td>
+                                    <td class="num" data-order="<?= (float)$l['monto'] ?>" data-search="<?= number_format((float)$l['monto'], 2, '.', '') ?>">Q <?= number_format((float)$l['monto'], 2) ?></td>
+                                    <td><?= $l['referencia'] !== null && $l['referencia'] !== '' ? htmlspecialchars($l['referencia']) : '<span style="color:var(--sin-datos);">—</span>' ?></td>
+                                    <td>
+                                        <?php if ($l['recibo_numero']): ?>
+                                            <a href="recibospfs.php?action=ver&amp;numero=<?= (int)$l['recibo_numero'] ?>" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$l['recibo_numero'] ?></a>
+                                            <?php if ($esAdmin): ?><?= self::enlaceDesvincular((int)$l['recibo_numero']) ?><?php endif; ?>
+                                            <?php if ($l['carne_automatico']): ?>
+                                                <div class="numeros">carné <?= htmlspecialchars($l['carne_automatico']) ?></div>
+                                            <?php endif; ?>
+                                        <?php elseif ($l['vinculos_manuales']): ?>
+                                            <?php foreach (explode(',', $l['vinculos_manuales']) as $par): [$numRecibo, $montoAsignado] = explode(':', $par); ?>
+                                                <div>
+                                                    <a href="recibospfs.php?action=ver&amp;numero=<?= (int)$numRecibo ?>" style="color:var(--acento);font-weight:bold;text-decoration:none;">#<?= (int)$numRecibo ?></a>
+                                                    <span class="numeros">Q <?= number_format((float)$montoAsignado, 2) ?> (manual)</span>
+                                                    <?php if ($esAdmin): ?><?= self::enlaceDesvincular((int)$numRecibo) ?><?php endif; ?>
+                                                </div>
+                                            <?php endforeach; ?>
+                                        <?php elseif ($l['boleta'] !== null): ?>
+                                            <?php if ($esAdmin): ?>
+                                                <a href="admin.php?action=editar_deposito&amp;nodeposito=<?= urlencode($l['boleta']) ?>" style="color:var(--acento);font-weight:bold;text-decoration:none;">Boleta <?= htmlspecialchars($l['boleta']) ?></a>
+                                            <?php else: ?>
+                                                <b>Boleta <?= htmlspecialchars($l['boleta']) ?></b>
+                                            <?php endif; ?>
+                                            <div class="numeros">
+                                                Depósito Q <?= number_format((float)$l['boleta_monto'], 2) ?>
+                                                <?php if ($l['boleta_responsable']): ?> · <?= htmlspecialchars($l['boleta_responsable']) ?><?php endif; ?>
+                                            </div>
+                                        <?php else: ?>
+                                            <span style="color:var(--sin-datos);">—</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <span class="pill <?= $clasePill ?>"<?= $estado === 'excluida' && $l['motivo_exclusion'] ? ' title="' . htmlspecialchars($l['motivo_exclusion']) . '"' : '' ?>><?= $textoEstado ?></span>
+                                    </td>
+                                    <td><?= htmlspecialchars($l['filtro_banco']) ?></td>
+                                    <td><?= $estado ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    </div>
                 <?php endif; ?>
             </div>
             <script>
-                function mostrarPestanaBanco(indice) {
-                    document.querySelectorAll('.tab-contenido').forEach(el => { el.hidden = true; });
-                    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('activo'));
-                    document.getElementById('tabContenido' + indice).hidden = false;
-                    document.getElementById('tabBtn' + indice).classList.add('activo');
-                }
                 // El recibo que se acaba de verificar sale de "Pendientes" (ya
                 // no existe esa fila al recargar), así que no hay un ancla a
                 // la que volver — se guarda la posición del scroll ANTES de
@@ -714,6 +795,83 @@ class ConciliacionView {
                     document.getElementById('limpiarFiltrosPendientes').addEventListener('click', () => {
                         selCuenta.value = '';
                         selLinea.value = '';
+                        tabla.search('').columns().search('').draw();
+                    });
+                })();
+                // "Líneas del estado de cuenta" como DataTable (2026-12-15):
+                // orden, paginación y filtros por banco, estado, monto,
+                // referencia y recibo/boleta. Columnas 6 y 7 ocultas: código
+                // de los filtros Banco y Estado.
+                (function () {
+                    const el = document.getElementById('tablaLineas');
+                    if (!el) return;
+                    const COL_MONTO = 2, COL_REF = 3, COL_RECIBO = 4, COL_BANCO = 6, COL_ESTADO = 7;
+                    const escapar = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const tabla = new DataTable(el, {
+                        order: [[0, 'desc'], [1, 'asc']],
+                        pageLength: 25,
+                        lengthMenu: [10, 25, 50, 100, { label: 'Todas', value: -1 }],
+                        stateSave: true,
+                        stateDuration: -1,
+                        autoWidth: false,
+                        layout: { topEnd: null },
+                        columnDefs: [
+                            { targets: [COL_BANCO, COL_ESTADO], visible: false },
+                        ],
+                        language: {
+                            lengthMenu: 'Mostrar _MENU_ líneas',
+                            info: 'Mostrando _START_ a _END_ de _TOTAL_ líneas',
+                            infoEmpty: 'Sin líneas que mostrar',
+                            infoFiltered: '(filtradas de _MAX_)',
+                            zeroRecords: 'Ninguna línea coincide con los filtros',
+                            emptyTable: 'No hay líneas en este período',
+                            paginate: { first: '«', previous: '‹', next: '›', last: '»' },
+                        },
+                    });
+                    // "Mostrar N líneas" a la par de las fechas (igual que en Pendientes).
+                    const lugarMostrar = document.getElementById('lugarMostrarLineas');
+                    const mostrar = el.closest('.dt-container')?.querySelector('.dt-length');
+                    const selMostrar = mostrar?.querySelector('select');
+                    if (lugarMostrar && selMostrar) {
+                        selMostrar.removeAttribute('name');
+                        selMostrar.id = 'mostrarLineas';
+                        selMostrar.style.marginBottom = '0';
+                        lugarMostrar.appendChild(selMostrar);
+                        lugarMostrar.hidden = false;
+                        mostrar.style.display = 'none';
+                    }
+                    const selBanco = document.getElementById('filtroBancoLinea');
+                    const selEstado = document.getElementById('filtroEstadoLinea');
+                    const inpMonto = document.getElementById('filtroMontoLinea');
+                    const inpRef = document.getElementById('filtroRefLinea');
+                    const inpRecibo = document.getElementById('filtroReciboLinea');
+                    const exacto = (v) => v ? '^' + escapar(v) + '$' : '';
+                    // "575", "Q 575", "1,150.5" → "575.00" / "1150.50" (data-search de la celda).
+                    const montoNormal = (v) => {
+                        const n = parseFloat(v.replace(/[Qq,\s]/g, ''));
+                        return isNaN(n) ? '' : n.toFixed(2);
+                    };
+                    const aplicar = () => {
+                        tabla.column(COL_BANCO).search(exacto(selBanco.value), { regex: true, smart: false });
+                        tabla.column(COL_ESTADO).search(exacto(selEstado.value), { regex: true, smart: false });
+                        tabla.column(COL_MONTO).search(exacto(montoNormal(inpMonto.value)), { regex: true, smart: false });
+                        tabla.column(COL_REF).search(inpRef.value.trim(), { smart: false });
+                        tabla.column(COL_RECIBO).search(inpRecibo.value.trim().replace(/^#/, ''), { smart: false });
+                        tabla.draw();
+                    };
+                    // Restaura los filtros guardados por stateSave.
+                    const sinRegex = (v) => v.replace(/^\^|\$$/g, '').replace(/\\(.)/g, '$1');
+                    selBanco.value = sinRegex(tabla.column(COL_BANCO).search() || '');
+                    selEstado.value = sinRegex(tabla.column(COL_ESTADO).search() || '');
+                    inpMonto.value = sinRegex(tabla.column(COL_MONTO).search() || '');
+                    inpRef.value = tabla.column(COL_REF).search() || '';
+                    inpRecibo.value = tabla.column(COL_RECIBO).search() || '';
+                    if (selBanco.selectedIndex < 0) selBanco.value = '';
+                    if (selEstado.selectedIndex < 0) selEstado.value = '';
+                    [selBanco, selEstado].forEach(c => c.addEventListener('change', aplicar));
+                    [inpMonto, inpRef, inpRecibo].forEach(c => c.addEventListener('input', aplicar));
+                    document.getElementById('limpiarFiltrosLineas').addEventListener('click', () => {
+                        [selBanco, selEstado, inpMonto, inpRef, inpRecibo].forEach(c => { c.value = ''; });
                         tabla.search('').columns().search('').draw();
                     });
                 })();
@@ -980,7 +1138,7 @@ class ConciliacionView {
                             <select id="cuenta_linea" name="cuenta_linea" style="margin-bottom:0;">
                                 <option value="">-- Cualquiera --</option>
                                 <?php foreach (DepositosModel::cuentas() as $numeroCuenta => $banco): ?>
-                                    <option value="<?= htmlspecialchars($numeroCuenta) ?>" <?= $cuentaLinea === $numeroCuenta ? 'selected' : '' ?>><?= htmlspecialchars($banco) ?></option>
+                                    <option value="<?= htmlspecialchars($numeroCuenta) ?>" <?= $cuentaLinea === (string)$numeroCuenta ? 'selected' : '' ?>><?= htmlspecialchars($banco) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>

@@ -183,7 +183,13 @@ class ConciliacionController {
         // pendientes" (que se queda amplio a propósito para no esconder
         // backlog atrasado) — mostrar aquí todo el año hacía la tabla
         // inútil para revisar "¿mi importación de hoy quedó bien?".
-        $lineas = ConciliacionModel::lineasEstadoCuenta($db, $desdeSubida, $hastaSubida);
+        // Desde 2026-12-15 la tabla tiene su propio filtro de fechas
+        // (ldesde/lhasta, por GET); sin él sigue usando el rango de subida.
+        [$desdeLineas, $hastaLineas] = $this->rangoSubida(
+            $_GET['ldesde'] ?? ($_POST['desde'] ?? null),
+            $_GET['lhasta'] ?? ($_POST['hasta'] ?? null)
+        );
+        $lineas = ConciliacionModel::lineasEstadoCuenta($db, $desdeLineas, $hastaLineas);
 
         // Si el admin se fue a verificar algo a media importación (ver
         // continuarMapeo/cancelarMapeo), se ofrece retomarla aquí en vez de
@@ -194,7 +200,7 @@ class ConciliacionController {
             'banco' => DepositosModel::bancoDeCuenta($_SESSION['conciliacion_cuenta'] ?? '') ?? ($_SESSION['conciliacion_cuenta'] ?? ''),
         ] : null;
 
-        ConciliacionView::mostrarPrincipal($pendientes, $lineas, $mensaje, $error, $desde, $hasta, $desdeSubida, $hastaSubida, $pendienteMapeo);
+        ConciliacionView::mostrarPrincipal($pendientes, $lineas, $mensaje, $error, $desde, $hasta, $desdeSubida, $hastaSubida, $pendienteMapeo, $desdeLineas, $hastaLineas);
     }
 
     // Detecta separador (',' o ';') por frecuencia en la primera línea, y
@@ -863,6 +869,26 @@ class ConciliacionController {
         $recibos = ($recibo !== '' || $montoReciboValor !== null)
             ? ConciliacionModel::buscarRecibosPendientes($db, $recibo, $montoReciboValor)
             : [];
+
+        // Paso 2 prellenado (2026-12-15): si el paso 2 está vacío y todos
+        // los recibos encontrados tienen el MISMO monto (y la misma cuenta
+        // destino, si la tienen), se usa eso para buscar las líneas de una
+        // vez — antes había que volver a escribir banco y monto que ya
+        // estaban en el recibo, y sin ese segundo clic no salía ninguna
+        // línea (#42893). Si hay recibos con montos o cuentas distintas no
+        // se adivina; y lo que el admin ya escribió en el paso 2 se respeta.
+        if ($recibos && $cuentaLineaValor === null && $montoLineaValor === null) {
+            $montos = array_unique(array_map(fn($r) => number_format((float)$r['monto'], 2, '.', ''), $recibos));
+            $cuentas = array_unique(array_map(fn($r) => (string)($r['cuenta_destino'] ?? ''), $recibos));
+            if (count($montos) === 1) {
+                $montoLinea = reset($montos);
+                $montoLineaValor = (float)$montoLinea;
+                if (count($cuentas) === 1 && reset($cuentas) !== '') {
+                    $cuentaLinea = reset($cuentas);
+                    $cuentaLineaValor = $cuentaLinea;
+                }
+            }
+        }
         $lineas = ($cuentaLineaValor !== null || $montoLineaValor !== null)
             ? ConciliacionModel::buscarLineasDisponibles($db, $cuentaLineaValor, $montoLineaValor)
             : [];
