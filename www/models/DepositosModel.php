@@ -56,7 +56,7 @@ class DepositosModel {
     }
 
     public static function obtenerRecientes(PDO $db, int $limite = 30): array {
-        $stmt = $db->prepare("SELECT * FROM depositos ORDER BY horaregistro DESC LIMIT ?");
+        $stmt = $db->prepare("SELECT * FROM depositos ORDER BY correspondiente DESC, horaregistro DESC LIMIT ?");
         $stmt->bindValue(1, $limite, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
